@@ -1,0 +1,882 @@
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  // UI elements
+  const startOverlay = document.getElementById("startOverlay");
+  const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const startBtn = document.getElementById("startBtn");
+  const restartBtn = document.getElementById("restartBtn");
+  const scoreValue = document.getElementById("scoreValue");
+  const bestValue = document.getElementById("bestValue");
+  const comboValue = document.getElementById("comboValue");
+  const energyFill = document.getElementById("energyFill");
+  const energyText = document.getElementById("energyText");
+  const windIndicator = document.getElementById("windIndicator");
+  const statusHint = document.getElementById("statusHint");
+  const strobePill = document.getElementById("strobePill");
+  const finalScore = document.getElementById("finalScore");
+  const finalBest = document.getElementById("finalBest");
+  const finalOrbs = document.getElementById("finalOrbs");
+  const muteBtn = document.getElementById("muteBtn");
+  const muteIcon = document.getElementById("muteIcon");
+
+  // Logical canvas size
+  const W = canvas.width;
+  const H = canvas.height;
+
+  // Game state
+  let mode = "title"; // "title" | "playing" | "gameover"
+  let score = 0;
+  let orbsCollected = 0;
+  let bestScore = Number(localStorage.getItem("kinetic_strobe_best") || 0);
+  bestValue.textContent = bestScore;
+
+  let energy = 100;
+  let combo = 1;
+  let comboTimer = 0;
+  let strobeTimer = 0;
+  let strobeCooldown = 0;
+  let strobeFlash = 0;
+  let elapsed = 0;
+  let difficulty = 1;
+
+  // Dynamic wind current (-1.8 to +1.8)
+  let wind = 1.0;
+  let windTarget = 1.0;
+  let windChangeTimer = 4;
+
+  // Sound synthesis (Web Audio API)
+  let audioCtx = null;
+  let muted = false;
+
+  function ensureAudio() {
+    if (muted) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, endFreq, duration, type = "sine", vol = 0.08) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+    }
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  // Input state
+  const keys = { left: false, right: false, jump: false, strobe: false };
+  let jumpBuffer = 0;
+
+  window.addEventListener("keydown", (e) => {
+    const code = e.code;
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "Space"].includes(code)) {
+      e.preventDefault();
+    }
+    if (code === "ArrowLeft" || code === "KeyA") keys.left = true;
+    if (code === "ArrowRight" || code === "KeyD") keys.right = true;
+    if (code === "ArrowUp" || code === "KeyW") {
+      if (!keys.jump) jumpBuffer = 0.14;
+      keys.jump = true;
+    }
+    if (code === "Space" || code === "ShiftLeft" || code === "KeyF") {
+      if (mode === "playing") triggerStrobe();
+      else if (mode === "title") startGame();
+      else if (mode === "gameover") startGame();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    const code = e.code;
+    if (code === "ArrowLeft" || code === "KeyA") keys.left = false;
+    if (code === "ArrowRight" || code === "KeyD") keys.right = false;
+    if (code === "ArrowUp" || code === "KeyW") keys.jump = false;
+  });
+
+  // Touch buttons
+  function bindTouch(id, onDown, onUp) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      onDown();
+    });
+    const up = (e) => {
+      e.preventDefault();
+      if (onUp) onUp();
+    };
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener("pointerleave", up);
+  }
+
+  bindTouch("btnLeft", () => (keys.left = true), () => (keys.left = false));
+  bindTouch("btnRight", () => (keys.right = true), () => (keys.right = false));
+  bindTouch("btnJump", () => { jumpBuffer = 0.14; keys.jump = true; }, () => (keys.jump = false));
+  bindTouch("btnStrobe", () => { if (mode === "playing") triggerStrobe(); });
+
+  muteBtn.addEventListener("click", () => {
+    muted = !muted;
+    muteIcon.textContent = muted ? "🔇" : "🔊";
+  });
+
+  startBtn.addEventListener("click", startGame);
+  restartBtn.addEventListener("click", startGame);
+
+  // Background wind-powered gears
+  const bgGears = [
+    { x: 140, y: 150, r: 96, teeth: 14, ratio: 0.45, color: "#1c2530", rim: "#2c3949", angle: 0 },
+    { x: 295, y: 245, r: 68, teeth: 10, ratio: -0.63, color: "#212a34", rim: "#334252", angle: 0.3 },
+    { x: 600, y: 120, r: 125, teeth: 18, ratio: 0.32, color: "#1a222b", rim: "#2a3745", angle: 0 },
+    { x: 810, y: 215, r: 82, teeth: 12, ratio: -0.49, color: "#212b36", rim: "#354454", angle: 0.2 },
+    { x: 1050, y: 165, r: 110, teeth: 16, ratio: 0.38, color: "#1d2630", rim: "#303f4f", angle: 0.1 },
+    { x: 460, y: 420, r: 88, teeth: 12, ratio: -0.5, color: "#182029", rim: "#283543", angle: 0.4 },
+    { x: 930, y: 410, r: 74, teeth: 10, ratio: 0.56, color: "#1a222c", rim: "#2b3948", angle: 0 },
+  ];
+
+  // Conveyor belt platforms
+  const belts = [
+    { x: 70,  y: 525, w: 1060, h: 34, dir: 1,  speed: 85,  offset: 0 }, // Main floor belt
+    { x: 110, y: 395, w: 280,  h: 26, dir: 1,  speed: 105, offset: 0 }, // Mid-left
+    { x: 460, y: 330, w: 280,  h: 26, dir: -1, speed: 120, offset: 0 }, // Center-high
+    { x: 810, y: 395, w: 280,  h: 26, dir: -1, speed: 105, offset: 0 }, // Mid-right
+    { x: 250, y: 215, w: 200,  h: 22, dir: 1,  speed: 110, offset: 0 }, // Upper-left
+    { x: 750, y: 215, w: 200,  h: 22, dir: -1, speed: 110, offset: 0 }, // Upper-right
+  ];
+
+  // Foreground spinning hazard gears (saw/cog hazards)
+  let hazards = [];
+  let orbs = [];
+  let particles = [];
+  let windStreaks = [];
+  let orbSpawnTimer = 0;
+
+  for (let i = 0; i < 34; i++) {
+    windStreaks.push({
+      x: Math.random() * W,
+      y: Math.random() * (H - 60),
+      len: 30 + Math.random() * 80,
+      speed: 180 + Math.random() * 240,
+      alpha: 0.08 + Math.random() * 0.16,
+    });
+  }
+
+  // Player character
+  const player = {
+    x: 600,
+    y: 460,
+    w: 32,
+    h: 46,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    grounded: false,
+    jumpsLeft: 2,
+    coyoteTimer: 0,
+    animPhase: 0,
+    scarfPoints: [],
+    invuln: 0,
+    squash: 1,
+  };
+
+  function resetScarf() {
+    player.scarfPoints = [];
+    for (let i = 0; i < 6; i++) {
+      player.scarfPoints.push({ x: player.x, y: player.y + 16 });
+    }
+  }
+
+  function initHazards() {
+    hazards = [
+      { x: 210, y: 515, r: 28, teeth: 10, vx: 115, minX: 110, maxX: 520, angle: 0, type: "floor" },
+      { x: 960, y: 515, r: 28, teeth: 10, vx: -115, minX: 680, maxX: 1090, angle: 0, type: "floor" },
+      { x: 600, y: 318, r: 22, teeth: 8,  vx: 90,  minX: 485, maxX: 715, angle: 0, type: "mid" },
+    ];
+  }
+
+  function spawnOrb(bonusPhase = false) {
+    const belt = belts[Math.floor(Math.random() * belts.length)];
+    const x = belt.x + 36 + Math.random() * (belt.w - 72);
+    const y = belt.y - 36 - Math.random() * 44;
+    const isPhase = bonusPhase || Math.random() < 0.25;
+    orbs.push({
+      x,
+      y,
+      r: isPhase ? 12 : 10,
+      phase: isPhase,
+      bob: Math.random() * Math.PI * 2,
+      life: isPhase ? 9 : 14,
+    });
+  }
+
+  function emitParticles(x, y, color, count = 10, speed = 160) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = speed * (0.35 + Math.random() * 0.85);
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s - 30,
+        r: 2 + Math.random() * 3.5,
+        color,
+        life: 0.35 + Math.random() * 0.35,
+        maxLife: 0.7,
+      });
+    }
+  }
+
+  function triggerStrobe() {
+    if (strobeCooldown > 0 || energy < 22) return;
+    energy = Math.max(0, energy - 24);
+    strobeTimer = 2.1;
+    strobeCooldown = 0.5;
+    strobeFlash = 0.85;
+    playTone(540, 140, 0.32, "triangle", 0.11);
+    playTone(1080, 620, 0.22, "sine", 0.06);
+    emitParticles(player.x + player.w / 2, player.y + player.h / 2, "#38e8ff", 18, 240);
+    statusHint.textContent = "STROBOSCOPE ACTIVE — Gears slowed, bonus orbs revealed!";
+  }
+
+  function startGame() {
+    ensureAudio();
+    mode = "playing";
+    score = 0;
+    orbsCollected = 0;
+    energy = 100;
+    combo = 1;
+    comboTimer = 0;
+    strobeTimer = 0;
+    strobeCooldown = 0;
+    strobeFlash = 0;
+    elapsed = 0;
+    difficulty = 1;
+    wind = 1.0;
+    windTarget = 1.0;
+    windChangeTimer = 4;
+
+    player.x = 600 - player.w / 2;
+    player.y = 460;
+    player.vx = 0;
+    player.vy = 0;
+    player.grounded = false;
+    player.jumpsLeft = 2;
+    player.invuln = 0.8;
+    resetScarf();
+
+    orbs = [];
+    particles = [];
+    initHazards();
+    for (let i = 0; i < 6; i++) spawnOrb(i === 0);
+
+    startOverlay.classList.remove("visible");
+    gameOverOverlay.classList.remove("visible");
+    statusHint.textContent = "Collect orbs, dodge spinning cogs, press Space for Strobe Pulse";
+    updateHUD();
+  }
+
+  function endGame() {
+    mode = "gameover";
+    playTone(220, 55, 0.45, "sawtooth", 0.12);
+    emitParticles(player.x + player.w / 2, player.y + player.h / 2, "#ff5964", 26, 260);
+    if (score > bestScore) {
+      bestScore = Math.floor(score);
+      localStorage.setItem("kinetic_strobe_best", String(bestScore));
+    }
+    finalScore.textContent = Math.floor(score);
+    finalBest.textContent = bestScore;
+    finalOrbs.textContent = orbsCollected;
+    bestValue.textContent = bestScore;
+    gameOverOverlay.classList.add("visible");
+    statusHint.textContent = "Cycle interrupted — press Play Again to restart";
+  }
+
+  function updateHUD() {
+    scoreValue.textContent = Math.floor(score);
+    bestValue.textContent = bestScore;
+    comboValue.textContent = `x${combo}`;
+    const ePct = Math.max(0, Math.min(100, Math.round(energy)));
+    energyFill.style.width = `${ePct}%`;
+    energyText.textContent = `${ePct}%`;
+
+    const arrow = wind >= 0 ? "→" : "←";
+    windIndicator.textContent = `${arrow} ${Math.abs(wind).toFixed(1)}x`;
+
+    if (strobeTimer > 0) {
+      strobePill.textContent = `STROBE: ${strobeTimer.toFixed(1)}s`;
+      strobePill.classList.add("active");
+    } else {
+      strobePill.textContent = energy >= 22 ? "STROBE: READY" : "STROBE: CHARGING";
+      strobePill.classList.remove("active");
+    }
+  }
+
+  // Update loop
+  function update(dt) {
+    elapsed += dt;
+
+    // Wind shifts gradually over time
+    windChangeTimer -= dt;
+    if (windChangeTimer <= 0) {
+      windChangeTimer = 3.5 + Math.random() * 4;
+      windTarget = (Math.random() < 0.5 ? -1 : 1) * (0.65 + Math.random() * 1.15);
+    }
+    wind += (windTarget - wind) * Math.min(1, dt * 1.2);
+
+    // Time scale for gears & hazards during Stroboscope Pulse
+    const worldScale = strobeTimer > 0 ? 0.24 : 1.0;
+
+    if (strobeTimer > 0) strobeTimer = Math.max(0, strobeTimer - dt);
+    if (strobeCooldown > 0) strobeCooldown = Math.max(0, strobeCooldown - dt);
+    if (strobeFlash > 0) strobeFlash = Math.max(0, strobeFlash - dt * 2.5);
+
+    // Animate background wind-powered gears even on title screen
+    for (const g of bgGears) {
+      g.angle += wind * g.ratio * dt * 1.25 * worldScale;
+    }
+
+    // Animate wind streaks
+    for (const s of windStreaks) {
+      s.x += wind * s.speed * dt * (strobeTimer > 0 ? 0.35 : 1);
+      if (s.x > W + s.len) s.x = -s.len;
+      if (s.x < -s.len) s.x = W + s.len;
+    }
+
+    // Animate conveyor belts
+    for (const b of belts) {
+      b.offset += b.dir * b.speed * dt * worldScale * (0.85 + difficulty * 0.15);
+    }
+
+    if (mode !== "playing") {
+      updateParticles(dt);
+      return;
+    }
+
+    difficulty = Math.min(2.6, 1 + elapsed / 45);
+    score += dt * 4 * difficulty;
+
+    // Passive energy recharge powered by wind speed
+    energy = Math.min(100, energy + dt * (5.5 + Math.abs(wind) * 3.2));
+
+    if (comboTimer > 0) {
+      comboTimer -= dt;
+      if (comboTimer <= 0) combo = 1;
+    }
+    if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+
+    // Player horizontal movement
+    const moveAccel = 2200;
+    const maxSpeed = 350;
+    let moveDir = 0;
+    if (keys.left) moveDir -= 1;
+    if (keys.right) moveDir += 1;
+
+    if (moveDir !== 0) {
+      player.vx += moveDir * moveAccel * dt;
+      player.facing = moveDir;
+      player.animPhase += dt * 14;
+    } else {
+      const friction = player.grounded ? 11 : 3.5;
+      player.vx -= player.vx * Math.min(1, friction * dt);
+    }
+    // Slight wind push when airborne
+    if (!player.grounded) {
+      player.vx += wind * 48 * dt;
+    }
+    player.vx = Math.max(-maxSpeed, Math.min(maxSpeed, player.vx));
+
+    // Jump & double jump with coyote time + jump buffer
+    if (player.grounded) player.coyoteTimer = 0.1;
+    else player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+
+    if (jumpBuffer > 0) {
+      jumpBuffer -= dt;
+      if (player.coyoteTimer > 0 || player.jumpsLeft > 0) {
+        player.vy = player.coyoteTimer > 0 ? -570 : -510;
+        player.grounded = false;
+        player.coyoteTimer = 0;
+        player.jumpsLeft = Math.max(0, player.jumpsLeft - 1);
+        player.squash = 1.24;
+        jumpBuffer = 0;
+        playTone(210, 420, 0.14, "sine", 0.08);
+        emitParticles(player.x + player.w / 2, player.y + player.h, "#d8e2ec", 6, 90);
+      }
+    }
+
+    // Gravity
+    player.vy += 1420 * dt;
+    player.vy = Math.min(820, player.vy);
+
+    const prevBottom = player.y + player.h;
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    // Keep inside horizontal arena bounds
+    if (player.x < 40) {
+      player.x = 40;
+      player.vx = Math.max(0, player.vx);
+    }
+    if (player.x + player.w > W - 40) {
+      player.x = W - 40 - player.w;
+      player.vx = Math.min(0, player.vx);
+    }
+
+    // Belt collisions (one-way landing from above)
+    const wasGrounded = player.grounded;
+    player.grounded = false;
+    for (const b of belts) {
+      const horizOverlap = player.x + player.w > b.x + 4 && player.x < b.x + b.w - 4;
+      const landing = player.vy >= 0 && prevBottom <= b.y + 12 && player.y + player.h >= b.y;
+      if (horizOverlap && landing) {
+        player.y = b.y - player.h;
+        player.vy = 0;
+        player.grounded = true;
+        player.jumpsLeft = 2;
+        // Conveyor belt pushes the player
+        player.x += b.dir * b.speed * dt * worldScale * (0.85 + difficulty * 0.15);
+        if (!wasGrounded) {
+          player.squash = 0.78;
+          emitParticles(player.x + player.w / 2, b.y, "#f0a830", 5, 80);
+        }
+        break;
+      }
+    }
+
+    // Safety floor if player drops off bottom edge
+    if (player.y > H + 40) {
+      endGame();
+      return;
+    }
+
+    // Smooth squash recovery
+    player.squash += (1 - player.squash) * Math.min(1, dt * 12);
+
+    // Update trailing scarf
+    if (player.scarfPoints.length > 0) {
+      player.scarfPoints[0].x = player.x + player.w / 2 - player.facing * 6;
+      player.scarfPoints[0].y = player.y + 16;
+      for (let i = 1; i < player.scarfPoints.length; i++) {
+        const prev = player.scarfPoints[i - 1];
+        const cur = player.scarfPoints[i];
+        cur.x += (prev.x - player.facing * 5 + wind * 8 - cur.x) * Math.min(1, dt * 18);
+        cur.y += (prev.y + Math.sin(elapsed * 12 + i) * 3 - cur.y) * Math.min(1, dt * 18);
+      }
+    }
+
+    // Update spinning gear hazards
+    for (const h of hazards) {
+      h.x += h.vx * dt * worldScale * (0.9 + difficulty * 0.25);
+      h.angle += (h.vx / h.r) * dt * worldScale * 1.4;
+      if (h.x < h.minX) {
+        h.x = h.minX;
+        h.vx = Math.abs(h.vx);
+      }
+      if (h.x > h.maxX) {
+        h.x = h.maxX;
+        h.vx = -Math.abs(h.vx);
+      }
+
+      // Collision with player (circle vs center)
+      if (player.invuln <= 0) {
+        const px = player.x + player.w / 2;
+        const py = player.y + player.h / 2;
+        const dist = Math.hypot(px - h.x, py - h.y);
+        if (dist < h.r + 12) {
+          endGame();
+          return;
+        }
+      }
+    }
+
+    // Spawn and collect orbs
+    orbSpawnTimer -= dt;
+    if (orbSpawnTimer <= 0 && orbs.length < 9) {
+      orbSpawnTimer = Math.max(0.8, 1.8 - difficulty * 0.28);
+      spawnOrb(strobeTimer > 0);
+    }
+
+    for (let i = orbs.length - 1; i >= 0; i--) {
+      const o = orbs[i];
+      o.bob += dt * 4;
+      o.life -= dt;
+      const ox = o.x;
+      const oy = o.y + Math.sin(o.bob) * 5;
+      const px = player.x + player.w / 2;
+      const py = player.y + player.h / 2;
+
+      if (Math.hypot(px - ox, py - oy) < o.r + 22) {
+        orbsCollected += 1;
+        combo = Math.min(8, combo + 1);
+        comboTimer = 4.2;
+        const base = o.phase ? 50 : 25;
+        const bonus = strobeTimer > 0 ? 1.5 : 1.0;
+        score += Math.round(base * combo * bonus);
+        energy = Math.min(100, energy + (o.phase ? 22 : 12));
+        playTone(o.phase ? 660 : 520, o.phase ? 990 : 760, 0.16, "triangle", 0.08);
+        emitParticles(ox, oy, o.phase ? "#38e8ff" : "#ffd066", 12, 160);
+        orbs.splice(i, 1);
+      } else if (o.life <= 0) {
+        orbs.splice(i, 1);
+      }
+    }
+
+    updateParticles(dt);
+    updateHUD();
+  }
+
+  function updateParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 300 * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  // Drawing helpers
+  function drawGear(x, y, r, teeth, angle, fill, stroke, hubColor) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    const innerR = r * 0.84;
+    const step = (Math.PI * 2) / teeth;
+
+    ctx.beginPath();
+    for (let i = 0; i < teeth; i++) {
+      const a0 = i * step;
+      const a1 = a0 + step * 0.22;
+      const a2 = a0 + step * 0.5;
+      const a3 = a0 + step * 0.72;
+      if (i === 0) ctx.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+      else ctx.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+      ctx.lineTo(Math.cos(a1) * r, Math.sin(a1) * r);
+      ctx.lineTo(Math.cos(a2) * r, Math.sin(a2) * r);
+      ctx.lineTo(Math.cos(a3) * innerR, Math.sin(a3) * innerR);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+
+    // Inner cutouts
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Spokes
+    ctx.lineWidth = Math.max(3, r * 0.08);
+    for (let s = 0; s < 4; s++) {
+      const a = (s * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r * 0.2, Math.sin(a) * r * 0.2);
+      ctx.lineTo(Math.cos(a) * r * 0.52, Math.sin(a) * r * 0.52);
+      ctx.stroke();
+    }
+
+    // Center hub
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+    ctx.fillStyle = hubColor;
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawBackground() {
+    // Deep factory gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, strobeTimer > 0 ? "#0a1d2a" : "#111720");
+    bgGrad.addColorStop(0.6, "#0d131a");
+    bgGrad.addColorStop(1, "#090d12");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle industrial steel girders / columns
+    ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
+    for (let x = 100; x < W; x += 260) {
+      ctx.fillRect(x, 0, 36, H);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+      ctx.fillRect(x + 36, 0, 6, H);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
+    }
+
+    // Background wind-powered gears
+    for (const g of bgGears) {
+      const rim = strobeTimer > 0 ? "#246e82" : g.rim;
+      drawGear(g.x, g.y, g.r, g.teeth, g.angle, g.color, rim, "#121820");
+    }
+
+    // Diagonal wind streaks
+    ctx.save();
+    for (const s of windStreaks) {
+      ctx.strokeStyle = strobeTimer > 0
+        ? `rgba(56, 232, 255, ${s.alpha * 1.4})`
+        : `rgba(195, 220, 245, ${s.alpha})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x + (wind >= 0 ? s.len : -s.len), s.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Warm overhead factory lamps
+    for (const lx of [260, 600, 940]) {
+      const glow = ctx.createRadialGradient(lx, 0, 8, lx, 140, 230);
+      glow.addColorStop(0, strobeTimer > 0 ? "rgba(56, 232, 255, 0.22)" : "rgba(240, 168, 48, 0.16)");
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(lx - 230, 0, 460, 320);
+    }
+  }
+
+  function drawBelt(b) {
+    const r = b.h / 2;
+    ctx.save();
+
+    // Belt body
+    ctx.fillStyle = "#1c242e";
+    ctx.strokeStyle = strobeTimer > 0 ? "#38e8ff" : "#5e6e80";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(b.x, b.y, b.w, b.h, r);
+    ctx.fill();
+    ctx.stroke();
+
+    // Animated tread chevrons clipped inside
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4, r - 2);
+    ctx.clip();
+
+    const spacing = 28;
+    const shift = ((b.offset % spacing) + spacing) % spacing;
+    ctx.strokeStyle = strobeTimer > 0 ? "rgba(56, 232, 255, 0.45)" : "rgba(240, 168, 48, 0.45)";
+    ctx.lineWidth = 3;
+    for (let x = b.x - spacing + shift; x < b.x + b.w + spacing; x += spacing) {
+      ctx.beginPath();
+      if (b.dir > 0) {
+        ctx.moveTo(x - 6, b.y + 4);
+        ctx.lineTo(x + 4, b.y + b.h / 2);
+        ctx.lineTo(x - 6, b.y + b.h - 4);
+      } else {
+        ctx.moveTo(x + 6, b.y + 4);
+        ctx.lineTo(x - 4, b.y + b.h / 2);
+        ctx.lineTo(x + 6, b.y + b.h - 4);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Top metallic highlight rail
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(b.x + r, b.y + 2);
+    ctx.lineTo(b.x + b.w - r, b.y + 2);
+    ctx.stroke();
+
+    // End rollers
+    for (const rx of [b.x + r, b.x + b.w - r]) {
+      ctx.beginPath();
+      ctx.arc(rx, b.y + r, r - 4, 0, Math.PI * 2);
+      ctx.fillStyle = "#2c3846";
+      ctx.fill();
+      ctx.strokeStyle = "#f0a830";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(rx, b.y + r, 3, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffd066";
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawOrbs() {
+    for (const o of orbs) {
+      const oy = o.y + Math.sin(o.bob) * 5;
+      const color = o.phase ? "#38e8ff" : "#ffd066";
+      const glow = ctx.createRadialGradient(o.x, oy, 2, o.x, oy, o.r * 2.4);
+      glow.addColorStop(0, color);
+      glow.addColorStop(0.45, o.phase ? "rgba(56, 232, 255, 0.35)" : "rgba(255, 208, 102, 0.35)");
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(o.x, oy, o.r * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(o.x, oy, o.r, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+  }
+
+  function drawHazards() {
+    for (const h of hazards) {
+      const fill = strobeTimer > 0 ? "#183344" : "#3a1e22";
+      const stroke = strobeTimer > 0 ? "#38e8ff" : "#ff5964";
+      drawGear(h.x, h.y, h.r, h.teeth, h.angle, fill, stroke, "#1a1f26");
+    }
+  }
+
+  function drawPlayer() {
+    // Trailing scarf
+    if (player.scarfPoints.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = strobeTimer > 0 ? "#38e8ff" : "#f0a830";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(player.scarfPoints[0].x, player.scarfPoints[0].y);
+      for (let i = 1; i < player.scarfPoints.length; i++) {
+        ctx.lineTo(player.scarfPoints[i].x, player.scarfPoints[i].y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const cx = player.x + player.w / 2;
+    const by = player.y + player.h;
+
+    ctx.save();
+    ctx.translate(cx, by);
+    ctx.scale(1 / Math.sqrt(player.squash), player.squash);
+
+    // Subtle ground shadow
+    if (player.grounded) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 18, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Animated legs
+    const swing = player.grounded && Math.abs(player.vx) > 20 ? Math.sin(player.animPhase) * 7 : 0;
+    ctx.strokeStyle = "#b7c7d8";
+    ctx.lineWidth = 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-5, -14);
+    ctx.lineTo(-5 + swing, -2);
+    ctx.moveTo(5, -14);
+    ctx.lineTo(5 - swing, -2);
+    ctx.stroke();
+
+    // Torso
+    ctx.fillStyle = "#263445";
+    ctx.strokeStyle = strobeTimer > 0 ? "#38e8ff" : "#f0a830";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-14, -34, 28, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Chest core glow
+    ctx.beginPath();
+    ctx.arc(0, -23, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = strobeTimer > 0 ? "#38e8ff" : "#ffd066";
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = "#d9e4f0";
+    ctx.beginPath();
+    ctx.roundRect(-12, -48, 24, 16, 7);
+    ctx.fill();
+
+    // Glowing visor
+    ctx.fillStyle = "#38e8ff";
+    const visorX = player.facing > 0 ? -1 : -10;
+    ctx.beginPath();
+    ctx.roundRect(visorX, -43, 11, 5, 2.5);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      const a = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawStrobeOverlay() {
+    if (strobeTimer > 0) {
+      // Rhythmic stroboscopic vignette lines
+      const pulse = 0.06 + Math.sin(elapsed * 28) * 0.04;
+      ctx.fillStyle = `rgba(56, 232, 255, ${pulse})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (strobeFlash > 0) {
+      ctx.fillStyle = `rgba(190, 250, 255, ${strobeFlash * 0.45})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function render() {
+    drawBackground();
+    for (const b of belts) drawBelt(b);
+    drawOrbs();
+    drawHazards();
+    drawPlayer();
+    drawParticles();
+    drawStrobeOverlay();
+  }
+
+  // Main animation loop
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.033, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Initialize title scene
+  initHazards();
+  resetScarf();
+  for (let i = 0; i < 4; i++) spawnOrb(i % 2 === 0);
+  updateHUD();
+  requestAnimationFrame(loop);
+})();

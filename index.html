@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kinetic Stroboscope</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top HUD Bar -->
+    <header class="hud" aria-label="Game status">
+      <div class="hud-brand">
+        <div class="brand-gear" aria-hidden="true"></div>
+        <div>
+          <h1 class="game-title">KINETIC STROBOSCOPE</h1>
+          <div class="wind-readout">
+            <span class="label">WIND</span>
+            <span id="windIndicator" class="wind-value">→ 1.0x</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-metrics">
+        <!-- Energy Meter -->
+        <div class="meter-group" aria-label="Energy Meter">
+          <div class="meter-header">
+            <span class="label">STROBE ENERGY</span>
+            <span id="energyText" class="metric-num">100%</span>
+          </div>
+          <div class="energy-track">
+            <div id="energyFill" class="energy-fill" style="width: 100%"></div>
+            <div class="energy-ticks" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <!-- Score Display -->
+        <div class="score-group">
+          <div class="score-box">
+            <span class="label">SCORE</span>
+            <span id="scoreValue" class="metric-num accent">0</span>
+          </div>
+          <div class="score-box">
+            <span class="label">BEST</span>
+            <span id="bestValue" class="metric-num">0</span>
+          </div>
+          <div class="score-box combo-box">
+            <span class="label">COMBO</span>
+            <span id="comboValue" class="metric-num cyan">x1</span>
+          </div>
+        </div>
+
+        <button id="muteBtn" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">
+          <span id="muteIcon">🔊</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Game Canvas Stage -->
+    <main class="stage-wrap">
+      <div class="stage-frame">
+        <canvas id="gameCanvas" width="1200" height="620" aria-label="Kinetic Stroboscope Game Canvas"></canvas>
+
+        <!-- Start Overlay -->
+        <div id="startOverlay" class="overlay visible" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+          <div class="overlay-card">
+            <div class="badge">WIND-DRIVEN INDUSTRIAL RUNNER</div>
+            <h2 id="startTitle" class="overlay-title">Kinetic Stroboscope</h2>
+            <p class="overlay-desc">
+              Ride moving conveyor belts, dodge spinning wind-powered gears, and collect glowing kinetic orbs. Trigger the <strong>Stroboscope Pulse</strong> to slow time and capture bonus phase orbs!
+            </p>
+            <div class="controls-legend">
+              <div class="key-item"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> <span>Move</span></div>
+              <div class="key-item"><kbd>W</kbd> / <kbd>↑</kbd> <span>Jump ×2</span></div>
+              <div class="key-item"><kbd>Space</kbd> <span>Strobe Pulse</span></div>
+            </div>
+            <button id="startBtn" class="primary-btn" type="button">
+              <span class="btn-glow"></span>
+              <span>START GAME</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Game Over Overlay -->
+        <div id="gameOverOverlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="overTitle">
+          <div class="overlay-card">
+            <div class="badge danger">CYCLE INTERRUPTED</div>
+            <h2 id="overTitle" class="overlay-title">System Halted</h2>
+            <div class="final-stats">
+              <div class="stat">
+                <span class="label">SCORE</span>
+                <span id="finalScore" class="stat-val accent">0</span>
+              </div>
+              <div class="stat">
+                <span class="label">BEST</span>
+                <span id="finalBest" class="stat-val">0</span>
+              </div>
+              <div class="stat">
+                <span class="label">ORBS</span>
+                <span id="finalOrbs" class="stat-val cyan">0</span>
+              </div>
+            </div>
+            <button id="restartBtn" class="primary-btn" type="button">
+              <span class="btn-glow"></span>
+              <span>PLAY AGAIN</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Subtle bottom status bar inside frame -->
+        <div class="stage-footer">
+          <span id="statusHint">Ready — Press Start to engage the turbines</span>
+          <span class="strobe-pill" id="strobePill">STROBE: STANDBY</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Responsive Touch Controls (shown on touch/small screens) -->
+    <nav class="touch-controls" aria-label="Touch Controls">
+      <div class="touch-group">
+        <button id="btnLeft" class="touch-btn" type="button" aria-label="Move Left">◀</button>
+        <button id="btnRight" class="touch-btn" type="button" aria-label="Move Right">▶</button>
+      </div>
+      <div class="touch-group">
+        <button id="btnStrobe" class="touch-btn strobe-btn" type="button" aria-label="Stroboscope Pulse">⚡</button>
+        <button id="btnJump" class="touch-btn jump-btn" type="button" aria-label="Jump">▲</button>
+      </div>
+    </nav>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
