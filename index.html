@@ -105,6 +105,22 @@
           </div>
         </div>
 
+        <!-- Interactive Tutorial Overlay -->
+        <div id="tutorialOverlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="tutTitle">
+          <div class="overlay-card">
+            <div id="tutBadge" class="badge">TUTORIAL 1 / 4</div>
+            <h2 id="tutTitle" class="overlay-title">Movement & Jumping</h2>
+            <p id="tutDesc" class="overlay-desc">
+              Use <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> to move smoothly across platforms and conveyor belts. Press <kbd>W</kbd> or <kbd>↑</kbd> to jump (press twice to double jump!).
+            </p>
+            <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:8px;">
+              <button id="tutPrevBtn" class="icon-btn" type="button" style="width:92px;height:40px;font-size:0.8rem;font-weight:700;">BACK</button>
+              <button id="tutNextBtn" class="primary-btn" type="button" style="padding:10px 24px;">NEXT</button>
+              <button id="tutSkipBtn" class="icon-btn" type="button" style="width:92px;height:40px;font-size:0.8rem;font-weight:700;">SKIP</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Level Complete Overlay -->
         <div id="levelCompleteOverlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="levelCompleteTitle">
           <div class="overlay-card">

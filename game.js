@@ -26,6 +26,13 @@
   const lcStars = document.getElementById("lcStars");
   const startBtn = document.getElementById("startBtn");
   const restartBtn = document.getElementById("restartBtn");
+  const tutorialOverlay = document.getElementById("tutorialOverlay");
+  const tutBadge = document.getElementById("tutBadge");
+  const tutTitle = document.getElementById("tutTitle");
+  const tutDesc = document.getElementById("tutDesc");
+  const tutPrevBtn = document.getElementById("tutPrevBtn");
+  const tutNextBtn = document.getElementById("tutNextBtn");
+  const tutSkipBtn = document.getElementById("tutSkipBtn");
   const scoreValue = document.getElementById("scoreValue");
   const bestValue = document.getElementById("bestValue");
   const comboValue = document.getElementById("comboValue");
@@ -277,7 +284,72 @@
     });
   }
 
-  startBtn.addEventListener("click", () => startGame(1));
+  // Interactive tutorial slides before Level 1
+  const TUTORIAL_STEPS = [
+    {
+      title: "Movement & Jumping",
+      desc: "Use <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> to move across platforms and conveyor belts. Press <kbd>W</kbd> or <kbd>↑</kbd> to jump (press twice for a double jump!).",
+    },
+    {
+      title: "Stroboscope Flash",
+      desc: "Press <kbd>SPACE</kbd> to fire a bright cyan shockwave that <strong>freezes nearby rotating gears for 3 seconds</strong> so you can cross safely and unlock aligned boarding gaps.",
+    },
+    {
+      title: "Energy & Wind Power",
+      desc: "Each flash costs <strong>20 / 100 energy</strong>. Watch the animated wind turbines and HUD readout—<strong>STRONG</strong> wind recharges energy quickly, while <strong>LOW</strong> wind slows regeneration.",
+    },
+    {
+      title: "Conveyor Reversal",
+      desc: "Track the <strong>FLASH 0/3</strong> counter on the HUD. Every <strong>3rd stroboscope flash</strong> reverses the direction of nearby conveyor belts! Press <kbd>ESC</kbd> anytime to pause.",
+    },
+  ];
+  let tutIndex = 0;
+
+  function renderTutorial() {
+    const step = TUTORIAL_STEPS[tutIndex];
+    if (!step) return;
+    tutBadge.textContent = `TUTORIAL ${tutIndex + 1} / ${TUTORIAL_STEPS.length}`;
+    tutTitle.textContent = step.title;
+    tutDesc.innerHTML = step.desc;
+    tutPrevBtn.disabled = tutIndex === 0;
+    tutPrevBtn.style.opacity = tutIndex === 0 ? "0.4" : "1";
+    tutNextBtn.textContent = tutIndex === TUTORIAL_STEPS.length - 1 ? "PLAY LEVEL 1" : "NEXT";
+  }
+
+  function openTutorial() {
+    tutIndex = 0;
+    renderTutorial();
+    startOverlay.classList.remove("visible");
+    if (tutorialOverlay) tutorialOverlay.classList.add("visible");
+  }
+
+  if (tutPrevBtn) {
+    tutPrevBtn.addEventListener("click", () => {
+      if (tutIndex > 0) {
+        tutIndex -= 1;
+        renderTutorial();
+      }
+    });
+  }
+  if (tutNextBtn) {
+    tutNextBtn.addEventListener("click", () => {
+      if (tutIndex < TUTORIAL_STEPS.length - 1) {
+        tutIndex += 1;
+        renderTutorial();
+      } else {
+        if (tutorialOverlay) tutorialOverlay.classList.remove("visible");
+        startGame(1);
+      }
+    });
+  }
+  if (tutSkipBtn) {
+    tutSkipBtn.addEventListener("click", () => {
+      if (tutorialOverlay) tutorialOverlay.classList.remove("visible");
+      startGame(1);
+    });
+  }
+
+  startBtn.addEventListener("click", openTutorial);
   restartBtn.addEventListener("click", () => startGame(currentLevel));
   if (nextLevelBtn) {
     nextLevelBtn.addEventListener("click", () => {
@@ -629,6 +701,7 @@
     for (let i = 0; i < 6; i++) spawnOrb(i === 0);
 
     startOverlay.classList.remove("visible");
+    if (tutorialOverlay) tutorialOverlay.classList.remove("visible");
     gameOverOverlay.classList.remove("visible");
     if (pauseOverlay) pauseOverlay.classList.remove("visible");
     if (levelCompleteOverlay) levelCompleteOverlay.classList.remove("visible");
