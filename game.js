@@ -7,6 +7,12 @@
   // UI elements
   const startOverlay = document.getElementById("startOverlay");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  const resumeBtn = document.getElementById("resumeBtn");
+  const pauseRestartBtn = document.getElementById("pauseRestartBtn");
+  const mainMenuBtn = document.getElementById("mainMenuBtn");
+  const pauseMuteBtn = document.getElementById("pauseMuteBtn");
+  const pauseVolumeSlider = document.getElementById("pauseVolumeSlider");
   const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
   const levelCompleteTitle = document.getElementById("levelCompleteTitle");
   const levelCompleteMsg = document.getElementById("levelCompleteMsg");
@@ -161,6 +167,11 @@
       if (!keys.jump) jumpBuffer = 0.14;
       keys.jump = true;
     }
+    if (code === "Escape") {
+      if (mode === "playing") togglePause();
+      else if (mode === "paused") togglePause();
+      return;
+    }
     if (code === "Space" || code === "ShiftLeft" || code === "KeyF") {
       if (mode === "playing") triggerStrobe();
       else if (mode === "title") startGame();
@@ -205,14 +216,64 @@
 
   muteBtn.addEventListener("click", () => {
     muted = !muted;
-    muteIcon.textContent = muted ? "🔇" : "🔊";
+    const icon = muted ? "🔇" : "🔊";
+    muteIcon.textContent = icon;
+    if (pauseMuteBtn) pauseMuteBtn.textContent = icon;
   });
 
   if (volumeSlider) {
     volumeSlider.addEventListener("input", () => {
       masterVolume = Number(volumeSlider.value);
+      if (pauseVolumeSlider) pauseVolumeSlider.value = volumeSlider.value;
       muted = masterVolume <= 0.01;
-      muteIcon.textContent = muted ? "🔇" : "🔊";
+      const icon = muted ? "🔇" : "🔊";
+      muteIcon.textContent = icon;
+      if (pauseMuteBtn) pauseMuteBtn.textContent = icon;
+    });
+  }
+
+  if (pauseMuteBtn) {
+    pauseMuteBtn.addEventListener("click", () => {
+      muted = !muted;
+      const icon = muted ? "🔇" : "🔊";
+      muteIcon.textContent = icon;
+      pauseMuteBtn.textContent = icon;
+    });
+  }
+
+  if (pauseVolumeSlider) {
+    pauseVolumeSlider.addEventListener("input", () => {
+      masterVolume = Number(pauseVolumeSlider.value);
+      if (volumeSlider) volumeSlider.value = pauseVolumeSlider.value;
+      muted = masterVolume <= 0.01;
+      const icon = muted ? "🔇" : "🔊";
+      muteIcon.textContent = icon;
+      if (pauseMuteBtn) pauseMuteBtn.textContent = icon;
+    });
+  }
+
+  function togglePause() {
+    if (mode === "playing") {
+      mode = "paused";
+      if (pauseOverlay) pauseOverlay.classList.add("visible");
+      statusHint.textContent = "Game paused — press ESC to resume";
+    } else if (mode === "paused") {
+      mode = "playing";
+      if (pauseOverlay) pauseOverlay.classList.remove("visible");
+      statusHint.textContent = "Resumed!";
+    }
+  }
+
+  if (resumeBtn) resumeBtn.addEventListener("click", togglePause);
+  if (pauseRestartBtn) pauseRestartBtn.addEventListener("click", () => startGame(currentLevel));
+  if (mainMenuBtn) {
+    mainMenuBtn.addEventListener("click", () => {
+      mode = "title";
+      if (pauseOverlay) pauseOverlay.classList.remove("visible");
+      if (gameOverOverlay) gameOverOverlay.classList.remove("visible");
+      if (levelCompleteOverlay) levelCompleteOverlay.classList.remove("visible");
+      startOverlay.classList.add("visible");
+      statusHint.textContent = "Ready — Press Start to engage the turbines";
     });
   }
 
@@ -569,6 +630,7 @@
 
     startOverlay.classList.remove("visible");
     gameOverOverlay.classList.remove("visible");
+    if (pauseOverlay) pauseOverlay.classList.remove("visible");
     if (levelCompleteOverlay) levelCompleteOverlay.classList.remove("visible");
     const cfg = LEVELS[currentLevel - 1];
     statusHint.textContent = `Level ${currentLevel}: ${cfg.name} — Collect ${cfg.orbsGoal} orbs to unlock next level!`;
@@ -682,6 +744,7 @@
 
   // Update loop
   function update(dt) {
+    if (mode === "paused") return; // Freeze all animations and timers while paused
     elapsed += dt;
 
     // Randomly shift between low-wind, medium, and strong-wind periods
