@@ -39,7 +39,11 @@
   let comboTimer = 0;
   let strobeTimer = 0;
   let strobeCooldown = 0;
+  const STROBE_DURATION = 3.0;
+  const STROBE_COOLDOWN_MAX = 5.0;
+  const STROBE_RADIUS = 440;
   let strobeFlash = 0;
+  let strobeWave = null; // { x, y, r, maxR, alpha }
   let elapsed = 0;
   let difficulty = 1;
 
@@ -270,15 +274,32 @@
   }
 
   function triggerStrobe() {
-    if (strobeCooldown > 0 || energy < 22) return;
-    energy = Math.max(0, energy - 24);
-    strobeTimer = 2.1;
-    strobeCooldown = 0.5;
-    strobeFlash = 0.85;
-    playTone(540, 140, 0.32, "triangle", 0.11);
-    playTone(1080, 620, 0.22, "sine", 0.06);
-    emitParticles(player.x + player.w / 2, player.y + player.h / 2, "#38e8ff", 18, 240);
-    statusHint.textContent = "STROBOSCOPE ACTIVE — Gears slowed, bonus orbs revealed!";
+    if (strobeCooldown > 0 || energy < 20) return;
+    energy = Math.max(0, energy - 20);
+    strobeTimer = STROBE_DURATION;
+    strobeCooldown = STROBE_COOLDOWN_MAX;
+    strobeFlash = 1.0;
+
+    const px = player.x + player.w / 2;
+    const py = player.y + player.h / 2;
+    strobeWave = { x: px, y: py, r: 18, maxR: STROBE_RADIUS, alpha: 0.95 };
+
+    // Temporarily freeze nearby rotating gears for 3 seconds
+    let frozenCount = 0;
+    for (const h of hazards) {
+      if (Math.hypot(h.x - px, h.y - py) <= STROBE_RADIUS) {
+        h.frozenTimer = STROBE_DURATION;
+        frozenCount += 1;
+        emitParticles(h.x, h.y, "#38e8ff", 10, 140);
+      }
+    }
+
+    playTone(620, 160, 0.34, "triangle", 0.12);
+    playTone(1240, 740, 0.24, "sine", 0.06);
+    emitParticles(px, py, "#e6fdff", 20, 260);
+    statusHint.textContent = frozenCount > 0
+      ? `STROBOSCOPE FLASH — ${frozenCount} nearby gear${frozenCount > 1 ? "s" : ""} frozen for 3s!`
+      : "STROBOSCOPE FLASH — No gears in range!";
   }
 
   function startGame() {
@@ -346,10 +367,13 @@
     windIndicator.textContent = `${arrow} ${Math.abs(wind).toFixed(1)}x`;
 
     if (strobeTimer > 0) {
-      strobePill.textContent = `STROBE: ${strobeTimer.toFixed(1)}s`;
+      strobePill.textContent = `FROZEN: ${strobeTimer.toFixed(1)}s`;
       strobePill.classList.add("active");
+    } else if (strobeCooldown > 0) {
+      strobePill.textContent = `COOLDOWN: ${strobeCooldown.toFixed(1)}s`;
+      strobePill.classList.remove("active");
     } else {
-      strobePill.textContent = energy >= 22 ? "STROBE: READY" : "STROBE: CHARGING";
+      strobePill.textContent = energy >= 20 ? "STROBE: READY" : "STROBE: CHARGING";
       strobePill.classList.remove("active");
     }
   }
@@ -525,8 +549,21 @@
       }
     }
 
+    // Animate expanding strobe shockwave ring
+    if (strobeWave) {
+      strobeWave.r += 1100 * dt;
+      strobeWave.alpha = Math.max(0, 1 - strobeWave.r / strobeWave.maxR);
+      if (strobeWave.r >= strobeWave.maxR) strobeWave = null;
+    }
+
     // Update spinning gear hazards
     for (const h of hazards) {
+      const isFrozen = (h.frozenTimer || 0) > 0;
+      if (isFrozen) {
+        h.frozenTimer = Math.max(0, h.frozenTimer - dt);
+        continue; // Completely frozen & safe to cross while frozen
+      }
+
       h.x += h.vx * dt * worldScale * (0.9 + difficulty * 0.25);
       h.angle += h.rotSpeed * dt * worldScale * (0.9 + difficulty * 0.15);
       if (h.x < h.minX) {
@@ -540,7 +577,7 @@
         h.rotSpeed = -Math.abs(h.rotSpeed);
       }
 
-      // Collision with player (circle vs center)
+      // Collision with player (only dangerous while moving)
       if (player.invuln <= 0) {
         const px = player.x + player.w / 2;
         const py = player.y + player.h / 2;
@@ -816,33 +853,45 @@
 
   function drawHazards() {
     for (const h of hazards) {
-      const isSlowed = strobeTimer > 0;
-      const fill = isSlowed ? "#183344" : "#3a1b20";
-      const stroke = isSlowed ? "#38e8ff" : "#ff5964";
-      const hubColor = isSlowed ? "#0e222e" : "#ff858d";
+      const isFrozen = (h.frozenTimer || 0) > 0;
+      const fill = isFrozen ? "#14384a" : "#3a1b20";
+      const stroke = isFrozen ? "#38e8ff" : "#ff5964";
+      const hubColor = isFrozen ? "#b7fbff" : "#ff858d";
 
-      // Soft outer danger/strobe aura
+      // Soft outer danger/frozen aura
       ctx.save();
       const aura = ctx.createRadialGradient(h.x, h.y, h.r * 0.4, h.x, h.y, h.r * 1.45);
-      aura.addColorStop(0, isSlowed ? "rgba(56, 232, 255, 0.25)" : "rgba(255, 89, 100, 0.28)");
+      aura.addColorStop(0, isFrozen ? "rgba(56, 232, 255, 0.35)" : "rgba(255, 89, 100, 0.28)");
       aura.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = aura;
       ctx.beginPath();
       ctx.arc(h.x, h.y, h.r * 1.45, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rotation motion-blur arc streaks
-      ctx.strokeStyle = isSlowed ? "rgba(56, 232, 255, 0.35)" : "rgba(255, 110, 120, 0.45)";
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 3; i++) {
-        const a = h.angle * 1.3 + (i * Math.PI * 2) / 3;
-        ctx.beginPath();
-        ctx.arc(h.x, h.y, h.r + 5, a, a + 0.55);
-        ctx.stroke();
+      // Rotation motion-blur arc streaks (only when moving)
+      if (!isFrozen) {
+        ctx.strokeStyle = "rgba(255, 110, 120, 0.45)";
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 3; i++) {
+          const a = h.angle * 1.3 + (i * Math.PI * 2) / 3;
+          ctx.beginPath();
+          ctx.arc(h.x, h.y, h.r + 5, a, a + 0.55);
+          ctx.stroke();
+        }
       }
       ctx.restore();
 
       drawGear(h.x, h.y, h.r, h.teeth, h.angle, fill, stroke, hubColor);
+
+      // Frozen countdown label above gear
+      if (isFrozen) {
+        ctx.save();
+        ctx.fillStyle = "#b7fbff";
+        ctx.font = "bold 11px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`${h.frozenTimer.toFixed(1)}s`, h.x, h.y - h.r - 8);
+        ctx.restore();
+      }
     }
   }
 
@@ -934,6 +983,15 @@
   }
 
   function drawStrobeOverlay() {
+    if (strobeWave) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(183, 251, 255, ${strobeWave.alpha})`;
+      ctx.lineWidth = 6 * strobeWave.alpha + 2;
+      ctx.beginPath();
+      ctx.arc(strobeWave.x, strobeWave.y, strobeWave.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (strobeTimer > 0) {
       // Rhythmic stroboscopic vignette lines
       const pulse = 0.06 + Math.sin(elapsed * 28) * 0.04;
@@ -941,7 +999,7 @@
       ctx.fillRect(0, 0, W, H);
     }
     if (strobeFlash > 0) {
-      ctx.fillStyle = `rgba(190, 250, 255, ${strobeFlash * 0.45})`;
+      ctx.fillStyle = `rgba(215, 252, 255, ${strobeFlash * 0.58})`;
       ctx.fillRect(0, 0, W, H);
     }
   }
