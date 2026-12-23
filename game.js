@@ -26,6 +26,8 @@
   const lcStars = document.getElementById("lcStars");
   const startBtn = document.getElementById("startBtn");
   const restartBtn = document.getElementById("restartBtn");
+  const playAgainBtn = document.getElementById("playAgainBtn");
+  const overMainMenuBtn = document.getElementById("overMainMenuBtn");
   const tutorialOverlay = document.getElementById("tutorialOverlay");
   const tutBadge = document.getElementById("tutBadge");
   const tutTitle = document.getElementById("tutTitle");
@@ -271,6 +273,15 @@
     }
   }
 
+  if (playAgainBtn) playAgainBtn.addEventListener("click", () => startGame(1));
+  if (overMainMenuBtn) {
+    overMainMenuBtn.addEventListener("click", () => {
+      mode = "title";
+      if (gameOverOverlay) gameOverOverlay.classList.remove("visible");
+      startOverlay.classList.add("visible");
+      statusHint.textContent = "Ready — Press Start to engage the turbines";
+    });
+  }
   if (resumeBtn) resumeBtn.addEventListener("click", togglePause);
   if (pauseRestartBtn) pauseRestartBtn.addEventListener("click", () => startGame(currentLevel));
   if (mainMenuBtn) {
@@ -641,19 +652,26 @@
 
     if (levelCompleteOverlay) {
       levelCompleteTitle.textContent = isFinal
-        ? "All 10 Levels Complete!"
+        ? "VICTORY! All 10 Levels Cleared!"
         : `Level ${currentLevel} Complete!`;
       if (lcStars) {
         lcStars.textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
       }
       levelCompleteMsg.textContent = isFinal
-        ? `Finished in ${timeTaken.toFixed(1)}s using ${levelEnergyUsed} energy!`
+        ? `Master Engineer! Final Score: ${Math.floor(score)} • Time: ${timeTaken.toFixed(1)}s • Energy used: ${levelEnergyUsed}`
         : `Time: ${timeTaken.toFixed(1)}s • Energy used: ${levelEnergyUsed} • Next: Level ${currentLevel + 1}!`;
-      lcOrbs.textContent = `${levelOrbs}`;
+      lcOrbs.textContent = `${orbsCollected}`;
       lcBonus.textContent = `+${bonus}`;
-      lcUnlocked.textContent = isFinal ? "MASTER" : `LVL ${unlockedLevel}`;
+      lcUnlocked.textContent = isFinal ? "10/10" : `LVL ${unlockedLevel}`;
       nextLevelBtnText.textContent = isFinal ? "PLAY AGAIN" : "NEXT LEVEL";
       levelCompleteOverlay.classList.add("visible");
+    }
+    if (isFinal) {
+      // Special victory celebration burst
+      const colors = ["#ffd066", "#38e8ff", "#34f5a8", "#ff858d", "#ffffff"];
+      for (let i = 0; i < 6; i++) {
+        emitParticles(180 + i * 165, 160 + (i % 2) * 80, colors[i % colors.length], 22, 290);
+      }
     }
     updateHUD();
   }
@@ -763,7 +781,7 @@
       localStorage.setItem("kinetic_strobe_best", String(bestScore));
     }
     finalScore.textContent = Math.floor(score);
-    finalBest.textContent = bestScore;
+    finalBest.textContent = `${Math.max(0, currentLevel - 1)}/10`;
     finalOrbs.textContent = orbsCollected;
     bestValue.textContent = bestScore;
     gameOverOverlay.classList.add("visible");
