@@ -274,7 +274,12 @@
   }
 
   function triggerStrobe() {
-    if (strobeCooldown > 0 || energy < 20) return;
+    if (strobeCooldown > 0) return;
+    if (energy < 20) {
+      playTone(150, 110, 0.14, "square", 0.05);
+      statusHint.textContent = "LOW ENERGY — Need 20/100 energy to fire Stroboscope Flash!";
+      return;
+    }
     energy = Math.max(0, energy - 20);
     strobeTimer = STROBE_DURATION;
     strobeCooldown = STROBE_COOLDOWN_MAX;
@@ -359,9 +364,9 @@
     scoreValue.textContent = Math.floor(score);
     bestValue.textContent = bestScore;
     comboValue.textContent = `x${combo}`;
-    const ePct = Math.max(0, Math.min(100, Math.round(energy)));
-    energyFill.style.width = `${ePct}%`;
-    energyText.textContent = `${ePct}%`;
+    const eVal = Math.max(0, Math.min(100, Math.round(energy)));
+    energyFill.style.width = `${eVal}%`;
+    energyText.textContent = `${eVal} / 100`;
 
     const arrow = wind >= 0 ? "→" : "←";
     windIndicator.textContent = `${arrow} ${Math.abs(wind).toFixed(1)}x`;
@@ -422,8 +427,11 @@
     difficulty = Math.min(2.6, 1 + elapsed / 45);
     score += dt * 4 * difficulty;
 
-    // Passive energy recharge powered by wind speed
-    energy = Math.min(100, energy + dt * (5.5 + Math.abs(wind) * 3.2));
+    // Passive energy regeneration powered by available wind
+    const windStrength = Math.abs(wind);
+    if (windStrength > 0.1) {
+      energy = Math.min(100, energy + dt * (windStrength * 4.5));
+    }
 
     if (comboTimer > 0) {
       comboTimer -= dt;
