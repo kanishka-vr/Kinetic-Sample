@@ -183,8 +183,12 @@
     }
     if (code === "Space" || code === "ShiftLeft" || code === "KeyF") {
       if (mode === "playing") triggerStrobe();
-      else if (mode === "title") startGame();
-      else if (mode === "gameover") startGame();
+      else if (mode === "levelcomplete") {
+        if (currentLevel < LEVELS.length) startGame(currentLevel + 1);
+        else startGame(1);
+      } else if (mode === "gameover") {
+        startGame(currentLevel);
+      }
     }
   });
 
@@ -698,6 +702,7 @@
     strobeCooldown = 0;
     strobeCount = 0;
     strobeFlash = 0;
+    strobeWave = null;
     elapsed = 0;
     difficulty = 1 + (currentLevel - 1) * 0.14;
     windChangeTimer = 4;
