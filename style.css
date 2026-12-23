@@ -298,10 +298,16 @@ body {
 }
 
 .strobe-pill.active {
-  background: rgba(56, 232, 255, 0.2);
+  background: rgba(56, 232, 255, 0.22);
   border-color: var(--cyan);
   color: #e6fdff;
-  box-shadow: 0 0 14px rgba(56, 232, 255, 0.45);
+  box-shadow: 0 0 16px rgba(56, 232, 255, 0.55);
+  animation: strobePulse 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes strobePulse {
+  from { box-shadow: 0 0 10px rgba(56, 232, 255, 0.35); }
+  to { box-shadow: 0 0 22px rgba(56, 232, 255, 0.8); }
 }
 
 /* Overlays */

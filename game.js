@@ -1297,9 +1297,10 @@
       ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
     }
 
-    // Background wind-powered gears
+    // Background wind-powered gears with soft glow when wind is strong or strobe active
+    const strongWind = Math.abs(wind) >= 1.2;
     for (const g of bgGears) {
-      const rim = strobeTimer > 0 ? "#246e82" : g.rim;
+      const rim = strobeTimer > 0 ? "#38e8ff" : strongWind ? "#f0a830" : g.rim;
       drawGear(g.x, g.y, g.r, g.teeth, g.angle, g.color, rim, "#121820");
     }
 
@@ -1320,14 +1321,21 @@
     }
     ctx.restore();
 
-    // Warm overhead factory lamps
+    // Warm overhead factory lamps & subtle volumetric shafts
     for (const lx of [260, 600, 940]) {
-      const glow = ctx.createRadialGradient(lx, 0, 8, lx, 140, 230);
-      glow.addColorStop(0, strobeTimer > 0 ? "rgba(56, 232, 255, 0.22)" : "rgba(240, 168, 48, 0.16)");
+      const glow = ctx.createRadialGradient(lx, 0, 8, lx, 140, 260);
+      glow.addColorStop(0, strobeTimer > 0 ? "rgba(56, 232, 255, 0.26)" : "rgba(240, 168, 48, 0.20)");
       glow.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = glow;
-      ctx.fillRect(lx - 230, 0, 460, 320);
+      ctx.fillRect(lx - 260, 0, 520, 360);
     }
+
+    // Bottom industrial furnace ambient glow
+    const floorGlow = ctx.createLinearGradient(0, H - 110, 0, H);
+    floorGlow.addColorStop(0, "rgba(0, 0, 0, 0)");
+    floorGlow.addColorStop(1, strobeTimer > 0 ? "rgba(56, 232, 255, 0.14)" : "rgba(240, 120, 30, 0.14)");
+    ctx.fillStyle = floorGlow;
+    ctx.fillRect(0, H - 110, W, 110);
   }
 
   function drawBoardingGaps() {
