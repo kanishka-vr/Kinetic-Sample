@@ -109,7 +109,13 @@
     const code = e.code;
     if (code === "ArrowLeft" || code === "KeyA") keys.left = false;
     if (code === "ArrowRight" || code === "KeyD") keys.right = false;
-    if (code === "ArrowUp" || code === "KeyW") keys.jump = false;
+    if (code === "ArrowUp" || code === "KeyW") {
+      keys.jump = false;
+      // Variable jump height: releasing jump early cuts upward momentum smoothly
+      if (player.vy < -180) {
+        player.vy *= 0.55;
+      }
+    }
   });
 
   // Touch buttons
@@ -153,7 +159,17 @@
     { x: 930, y: 410, r: 74, teeth: 10, ratio: 0.56, color: "#1a222c", rim: "#2b3948", angle: 0 },
   ];
 
-  // Conveyor belt platforms
+  // Solid industrial steel platforms (stationary)
+  const platforms = [
+    { x: 40,   y: 465, w: 120, h: 18 }, // Lower-left step
+    { x: 1040, y: 465, w: 120, h: 18 }, // Lower-right step
+    { x: 520,  y: 445, w: 160, h: 18 }, // Center low bridge
+    { x: 120,  y: 285, w: 120, h: 18 }, // Left mid-high ledge
+    { x: 960,  y: 285, w: 120, h: 18 }, // Right mid-high ledge
+    { x: 525,  y: 155, w: 150, h: 18 }, // Top catwalk
+  ];
+
+  // Conveyor belt platforms (moving)
   const belts = [
     { x: 70,  y: 525, w: 1060, h: 34, dir: 1,  speed: 85,  offset: 0 }, // Main floor belt
     { x: 110, y: 395, w: 280,  h: 26, dir: 1,  speed: 105, offset: 0 }, // Mid-left
@@ -214,9 +230,10 @@
   }
 
   function spawnOrb(bonusPhase = false) {
-    const belt = belts[Math.floor(Math.random() * belts.length)];
-    const x = belt.x + 36 + Math.random() * (belt.w - 72);
-    const y = belt.y - 36 - Math.random() * 44;
+    const allSurfaces = [...belts, ...platforms];
+    const surface = allSurfaces[Math.floor(Math.random() * allSurfaces.length)];
+    const x = surface.x + 28 + Math.random() * Math.max(10, surface.w - 56);
+    const y = surface.y - 34 - Math.random() * 38;
     const isPhase = bonusPhase || Math.random() < 0.25;
     orbs.push({
       x,
@@ -440,12 +457,13 @@
       player.vx = Math.min(0, player.vx);
     }
 
-    // Belt collisions (one-way landing from above)
+    // Collision detection with conveyor belts and static platforms (one-way landing from above)
     const wasGrounded = player.grounded;
     player.grounded = false;
+
     for (const b of belts) {
       const horizOverlap = player.x + player.w > b.x + 4 && player.x < b.x + b.w - 4;
-      const landing = player.vy >= 0 && prevBottom <= b.y + 12 && player.y + player.h >= b.y;
+      const landing = player.vy >= 0 && prevBottom <= b.y + 14 && player.y + player.h >= b.y;
       if (horizOverlap && landing) {
         player.y = b.y - player.h;
         player.vy = 0;
@@ -458,6 +476,24 @@
           emitParticles(player.x + player.w / 2, b.y, "#f0a830", 5, 80);
         }
         break;
+      }
+    }
+
+    if (!player.grounded) {
+      for (const p of platforms) {
+        const horizOverlap = player.x + player.w > p.x + 3 && player.x < p.x + p.w - 3;
+        const landing = player.vy >= 0 && prevBottom <= p.y + 14 && player.y + player.h >= p.y;
+        if (horizOverlap && landing) {
+          player.y = p.y - player.h;
+          player.vy = 0;
+          player.grounded = true;
+          player.jumpsLeft = 2;
+          if (!wasGrounded) {
+            player.squash = 0.8;
+            emitParticles(player.x + player.w / 2, p.y, "#b7c7d8", 5, 70);
+          }
+          break;
+        }
       }
     }
 
@@ -655,6 +691,30 @@
       ctx.fillStyle = glow;
       ctx.fillRect(lx - 230, 0, 460, 320);
     }
+  }
+
+  function drawPlatform(p) {
+    ctx.save();
+    ctx.fillStyle = "#26323f";
+    ctx.strokeStyle = strobeTimer > 0 ? "#38e8ff" : "#708499";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(p.x, p.y, p.w, p.h, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top metallic grip plate
+    ctx.fillStyle = strobeTimer > 0 ? "rgba(56, 232, 255, 0.35)" : "rgba(255, 255, 255, 0.18)";
+    ctx.fillRect(p.x + 4, p.y + 2, p.w - 8, 3);
+
+    // Corner rivets
+    ctx.fillStyle = "#f0a830";
+    for (const rx of [p.x + 10, p.x + p.w - 10]) {
+      ctx.beginPath();
+      ctx.arc(rx, p.y + p.h / 2 + 1, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawBelt(b) {
@@ -856,6 +916,7 @@
   function render() {
     drawBackground();
     for (const b of belts) drawBelt(b);
+    for (const p of platforms) drawPlatform(p);
     drawOrbs();
     drawHazards();
     drawPlayer();
