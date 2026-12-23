@@ -15,6 +15,9 @@
   const flashCountValue = document.getElementById("flashCountValue");
   const energyFill = document.getElementById("energyFill");
   const energyText = document.getElementById("energyText");
+  const healthFill = document.getElementById("healthFill");
+  const healthText = document.getElementById("healthText");
+  const livesValue = document.getElementById("livesValue");
   const windIndicator = document.getElementById("windIndicator");
   const statusHint = document.getElementById("statusHint");
   const strobePill = document.getElementById("strobePill");
@@ -36,6 +39,10 @@
   bestValue.textContent = bestScore;
 
   let energy = 100;
+  const MAX_HEALTH = 100;
+  let health = MAX_HEALTH;
+  let lives = 3;
+  let damageFlash = 0;
   let combo = 1;
   let comboTimer = 0;
   let strobeTimer = 0;
@@ -349,6 +356,9 @@
     score = 0;
     orbsCollected = 0;
     energy = 100;
+    health = MAX_HEALTH;
+    lives = 3;
+    damageFlash = 0;
     combo = 1;
     comboTimer = 0;
     strobeTimer = 0;
@@ -381,6 +391,50 @@
     updateHUD();
   }
 
+  function damagePlayer(amount, reason = "gear") {
+    if (mode !== "playing") return;
+    health = Math.max(0, health - amount);
+    damageFlash = 0.85;
+    player.invuln = 1.25;
+    combo = 1;
+    playTone(180, 75, 0.25, "sawtooth", 0.1);
+    emitParticles(player.x + player.w / 2, player.y + player.h / 2, "#ff5964", 18, 220);
+
+    if (health <= 0) {
+      lives -= 1;
+      if (lives <= 0) {
+        lives = 0;
+        updateHUD();
+        endGame();
+        return;
+      }
+      // Respawn with full health if lives remain
+      health = MAX_HEALTH;
+      player.x = 600 - player.w / 2;
+      player.y = 440;
+      player.vx = 0;
+      player.vy = -120;
+      player.jumpsLeft = 2;
+      resetScarf();
+      statusHint.textContent = `Life lost (${reason})! ${lives} live${lives === 1 ? "" : "s"} remaining.`;
+    } else if (reason === "fall") {
+      // Safe lift back onto the arena after falling
+      player.x = 600 - player.w / 2;
+      player.y = 440;
+      player.vx = 0;
+      player.vy = -180;
+      player.jumpsLeft = 2;
+      resetScarf();
+      statusHint.textContent = `Fell from platform! -${amount} HP`;
+    } else {
+      // Knockback bounce from gear hit
+      player.vy = -340;
+      player.vx = -player.facing * 240;
+      statusHint.textContent = `Hit by moving gear! -${amount} HP`;
+    }
+    updateHUD();
+  }
+
   function endGame() {
     mode = "gameover";
     playTone(220, 55, 0.45, "sawtooth", 0.12);
@@ -408,6 +462,15 @@
     const eVal = Math.max(0, Math.min(100, Math.round(energy)));
     energyFill.style.width = `${eVal}%`;
     energyText.textContent = `${eVal} / 100`;
+
+    if (healthFill && healthText) {
+      const hPct = Math.max(0, Math.min(100, Math.round(health)));
+      healthFill.style.width = `${hPct}%`;
+      healthText.textContent = `${hPct}`;
+    }
+    if (livesValue) {
+      livesValue.textContent = "♥".repeat(Math.max(0, lives)) + "♡".repeat(Math.max(0, 3 - lives));
+    }
 
     const absW = Math.abs(wind);
     const arrow = wind >= 0 ? "→" : "←";
@@ -455,6 +518,7 @@
     if (strobeTimer > 0) strobeTimer = Math.max(0, strobeTimer - dt);
     if (strobeCooldown > 0) strobeCooldown = Math.max(0, strobeCooldown - dt);
     if (strobeFlash > 0) strobeFlash = Math.max(0, strobeFlash - dt * 2.5);
+    if (damageFlash > 0) damageFlash = Math.max(0, damageFlash - dt * 2.6);
 
     // Spin wind turbines based on current wind speed
     for (const t of turbines) {
@@ -618,9 +682,9 @@
       }
     }
 
-    // Safety floor if player drops off bottom edge
+    // Handle falling off platforms / bottom edge
     if (player.y > H + 40) {
-      endGame();
+      damagePlayer(35, "fall");
       return;
     }
 
@@ -673,7 +737,7 @@
         const py = player.y + player.h / 2;
         const dist = Math.hypot(px - h.x, py - h.y);
         if (dist < h.r + 12) {
-          endGame();
+          damagePlayer(34, "gear");
           return;
         }
       }
@@ -1128,6 +1192,10 @@
   }
 
   function drawPlayer() {
+    // Blink briefly during invulnerability frames after taking damage
+    if (player.invuln > 0 && Math.floor(elapsed * 18) % 2 === 0) {
+      ctx.globalAlpha = 0.45;
+    }
     // Trailing scarf
     if (player.scarfPoints.length > 1) {
       ctx.save();
@@ -1200,6 +1268,7 @@
     ctx.fill();
 
     ctx.restore();
+    ctx.globalAlpha = 1;
   }
 
   function drawParticles() {
@@ -1232,6 +1301,10 @@
     }
     if (strobeFlash > 0) {
       ctx.fillStyle = `rgba(215, 252, 255, ${strobeFlash * 0.58})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (damageFlash > 0) {
+      ctx.fillStyle = `rgba(255, 65, 80, ${damageFlash * 0.36})`;
       ctx.fillRect(0, 0, W, H);
     }
   }

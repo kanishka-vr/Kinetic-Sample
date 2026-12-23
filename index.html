@@ -22,6 +22,17 @@
       </div>
 
       <div class="hud-metrics">
+        <!-- Health Meter & Lives -->
+        <div class="meter-group health-group" aria-label="Health Meter">
+          <div class="meter-header">
+            <span class="label">HEALTH <span id="livesValue" class="lives-hearts">♥♥♥</span></span>
+            <span id="healthText" class="metric-num">100</span>
+          </div>
+          <div class="health-track">
+            <div id="healthFill" class="health-fill" style="width: 100%"></div>
+          </div>
+        </div>
+
         <!-- Energy Meter -->
         <div class="meter-group" aria-label="Energy Meter">
           <div class="meter-header">
