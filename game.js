@@ -250,6 +250,7 @@
   let barriers = [];
   let unstableBridges = [];
   let orbs = [];
+  let floatingTexts = [];
   let particles = [];
   let windStreaks = [];
   let orbSpawnTimer = 0;
@@ -304,19 +305,24 @@
     ];
   }
 
+  function emitText(x, y, text, color) {
+    floatingTexts.push({ x, y, text, color, life: 0.85, maxLife: 0.85 });
+  }
+
   function spawnOrb(bonusPhase = false) {
     const allSurfaces = [...belts, ...platforms];
     const surface = allSurfaces[Math.floor(Math.random() * allSurfaces.length)];
     const x = surface.x + 28 + Math.random() * Math.max(10, surface.w - 56);
-    const y = surface.y - 34 - Math.random() * 38;
-    const isPhase = bonusPhase || Math.random() < 0.25;
+    const y = surface.y - 34 - Math.random() * 44;
+    const isPhase = bonusPhase || Math.random() < 0.35; // Energy crystal vs mechanical coin
     orbs.push({
       x,
       y,
-      r: isPhase ? 12 : 10,
-      phase: isPhase,
+      r: isPhase ? 13 : 11,
+      phase: isPhase, // true = energy crystal, false = mechanical coin
       bob: Math.random() * Math.PI * 2,
-      life: isPhase ? 9 : 14,
+      spin: Math.random() * Math.PI * 2,
+      life: isPhase ? 10 : 15,
     });
   }
 
@@ -502,6 +508,7 @@
     resetScarf();
 
     orbs = [];
+    floatingTexts = [];
     particles = [];
     initHazards();
     applyLevelConfig(currentLevel);
@@ -983,6 +990,7 @@
     for (let i = orbs.length - 1; i >= 0; i--) {
       const o = orbs[i];
       o.bob += dt * 4;
+      o.spin = (o.spin || 0) + dt * 3.5;
       o.life -= dt;
       const ox = o.x;
       const oy = o.y + Math.sin(o.bob) * 5;
@@ -994,12 +1002,20 @@
         levelOrbs += 1;
         combo = Math.min(8, combo + 1);
         comboTimer = 4.2;
-        const base = o.phase ? 50 : 25;
+        const base = o.phase ? 50 : 30;
         const bonus = strobeTimer > 0 ? 1.5 : 1.0;
-        score += Math.round(base * combo * bonus);
-        energy = Math.min(100, energy + (o.phase ? 22 : 12));
-        playTone(o.phase ? 660 : 520, o.phase ? 990 : 760, 0.16, "triangle", 0.08);
-        emitParticles(ox, oy, o.phase ? "#38e8ff" : "#ffd066", 12, 160);
+        const pts = Math.round(base * combo * bonus);
+        score += pts;
+        energy = Math.min(100, energy + (o.phase ? 25 : 10));
+        if (o.phase) {
+          playTone(720, 1180, 0.18, "triangle", 0.09);
+          emitParticles(ox, oy, "#38e8ff", 16, 180);
+          emitText(ox, oy - 12, `+${pts} ⚡`, "#38e8ff");
+        } else {
+          playTone(540, 820, 0.14, "sine", 0.08);
+          emitParticles(ox, oy, "#ffd066", 12, 150);
+          emitText(ox, oy - 12, `+${pts}`, "#ffd066");
+        }
         orbs.splice(i, 1);
 
         const cfg = LEVELS[currentLevel - 1];
@@ -1010,6 +1026,13 @@
       } else if (o.life <= 0) {
         orbs.splice(i, 1);
       }
+    }
+
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y -= 42 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) floatingTexts.splice(i, 1);
     }
 
     updateParticles(dt);
@@ -1360,13 +1383,38 @@
       ctx.arc(o.x, oy, o.r * 2.4, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.beginPath();
-      ctx.arc(o.x, oy, o.r, 0, Math.PI * 2);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = color;
-      ctx.stroke();
+      ctx.save();
+      ctx.translate(o.x, oy);
+      if (o.phase) {
+        // Faceted glowing energy crystal (diamond)
+        ctx.fillStyle = "#b7fbff";
+        ctx.strokeStyle = "#38e8ff";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(0, -o.r - 2);
+        ctx.lineTo(o.r * 0.78, 0);
+        ctx.lineTo(0, o.r + 2);
+        ctx.lineTo(-o.r * 0.78, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Spinning mechanical brass coin
+        const scaleX = Math.max(0.35, Math.abs(Math.cos(o.spin || 0)));
+        ctx.scale(scaleX, 1);
+        ctx.fillStyle = "#f0a830";
+        ctx.strokeStyle = "#fff1b8";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, o.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#5c3900";
+        ctx.beginPath();
+        ctx.arc(0, 0, o.r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
   }
 
@@ -1568,6 +1616,13 @@
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       ctx.fill();
+    }
+    for (const ft of floatingTexts) {
+      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+      ctx.fillStyle = ft.color;
+      ctx.font = "bold 14px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(ft.text, ft.x, ft.y);
     }
     ctx.globalAlpha = 1;
   }
