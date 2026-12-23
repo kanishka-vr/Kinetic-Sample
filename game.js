@@ -223,9 +223,16 @@
 
   function initHazards() {
     hazards = [
-      { x: 210, y: 515, r: 28, teeth: 10, vx: 115, minX: 110, maxX: 520, angle: 0, type: "floor" },
-      { x: 960, y: 515, r: 28, teeth: 10, vx: -115, minX: 680, maxX: 1090, angle: 0, type: "floor" },
-      { x: 600, y: 318, r: 22, teeth: 8,  vx: 90,  minX: 485, maxX: 715, angle: 0, type: "mid" },
+      // Large, slow heavy floor cog
+      { x: 240, y: 508, r: 34, teeth: 12, vx: 85,  rotSpeed: 2.2, minX: 110, maxX: 520, angle: 0, type: "heavy" },
+      // Medium floor patrol cog
+      { x: 960, y: 512, r: 28, teeth: 10, vx: -125, rotSpeed: -4.2, minX: 680, maxX: 1090, angle: 0, type: "medium" },
+      // Small, fast center belt cog
+      { x: 600, y: 318, r: 20, teeth: 8,  vx: 155, rotSpeed: 6.5, minX: 485, maxX: 715, angle: 0, type: "fast" },
+      // Upper-left spinning blade gear
+      { x: 350, y: 204, r: 17, teeth: 8,  vx: -105, rotSpeed: -7.2, minX: 270, maxX: 430, angle: 0, type: "fast" },
+      // Upper-right spinning blade gear
+      { x: 850, y: 204, r: 17, teeth: 8,  vx: 105, rotSpeed: 7.2, minX: 770, maxX: 930, angle: 0, type: "fast" },
     ];
   }
 
@@ -521,14 +528,16 @@
     // Update spinning gear hazards
     for (const h of hazards) {
       h.x += h.vx * dt * worldScale * (0.9 + difficulty * 0.25);
-      h.angle += (h.vx / h.r) * dt * worldScale * 1.4;
+      h.angle += h.rotSpeed * dt * worldScale * (0.9 + difficulty * 0.15);
       if (h.x < h.minX) {
         h.x = h.minX;
         h.vx = Math.abs(h.vx);
+        h.rotSpeed = Math.abs(h.rotSpeed);
       }
       if (h.x > h.maxX) {
         h.x = h.maxX;
         h.vx = -Math.abs(h.vx);
+        h.rotSpeed = -Math.abs(h.rotSpeed);
       }
 
       // Collision with player (circle vs center)
@@ -807,9 +816,33 @@
 
   function drawHazards() {
     for (const h of hazards) {
-      const fill = strobeTimer > 0 ? "#183344" : "#3a1e22";
-      const stroke = strobeTimer > 0 ? "#38e8ff" : "#ff5964";
-      drawGear(h.x, h.y, h.r, h.teeth, h.angle, fill, stroke, "#1a1f26");
+      const isSlowed = strobeTimer > 0;
+      const fill = isSlowed ? "#183344" : "#3a1b20";
+      const stroke = isSlowed ? "#38e8ff" : "#ff5964";
+      const hubColor = isSlowed ? "#0e222e" : "#ff858d";
+
+      // Soft outer danger/strobe aura
+      ctx.save();
+      const aura = ctx.createRadialGradient(h.x, h.y, h.r * 0.4, h.x, h.y, h.r * 1.45);
+      aura.addColorStop(0, isSlowed ? "rgba(56, 232, 255, 0.25)" : "rgba(255, 89, 100, 0.28)");
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, h.r * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotation motion-blur arc streaks
+      ctx.strokeStyle = isSlowed ? "rgba(56, 232, 255, 0.35)" : "rgba(255, 110, 120, 0.45)";
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) {
+        const a = h.angle * 1.3 + (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.r + 5, a, a + 0.55);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      drawGear(h.x, h.y, h.r, h.teeth, h.angle, fill, stroke, hubColor);
     }
   }
 
