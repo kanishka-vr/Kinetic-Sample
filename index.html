@@ -48,6 +48,10 @@
         <!-- Score Display -->
         <div class="score-group">
           <div class="score-box">
+            <span class="label">TIME</span>
+            <span id="timerValue" class="metric-num">60s</span>
+          </div>
+          <div class="score-box">
             <span class="label">LEVEL</span>
             <span id="levelValue" class="metric-num accent">1/10</span>
           </div>
@@ -106,6 +110,7 @@
           <div class="overlay-card">
             <div class="badge">STAGE CLEARED</div>
             <h2 id="levelCompleteTitle" class="overlay-title">Level 1 Complete!</h2>
+            <div id="lcStars" style="font-size:2rem;letter-spacing:0.25em;color:#ffd066;margin:4px 0 8px;">★★★</div>
             <p id="levelCompleteMsg" class="overlay-desc">
               Great timing! Next turbine sector unlocked.
             </p>

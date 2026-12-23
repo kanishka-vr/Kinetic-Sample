@@ -16,6 +16,8 @@
   const nextLevelBtn = document.getElementById("nextLevelBtn");
   const nextLevelBtnText = document.getElementById("nextLevelBtnText");
   const levelValue = document.getElementById("levelValue");
+  const timerValue = document.getElementById("timerValue");
+  const lcStars = document.getElementById("lcStars");
   const startBtn = document.getElementById("startBtn");
   const restartBtn = document.getElementById("restartBtn");
   const scoreValue = document.getElementById("scoreValue");
@@ -58,6 +60,9 @@
   let currentLevel = 1;
   let unlockedLevel = Math.min(LEVELS.length, Number(localStorage.getItem("kinetic_strobe_unlocked") || 1));
   let levelOrbs = 0;
+  let levelTimeLimit = 60;
+  let levelTimeLeft = 60;
+  let levelEnergyUsed = 0;
 
   // Game state
   let mode = "title"; // "title" | "playing" | "levelcomplete" | "gameover"
@@ -377,6 +382,7 @@
       return;
     }
     energy = Math.max(0, energy - 20);
+    levelEnergyUsed += 20;
     strobeCount += 1;
     strobeTimer = STROBE_DURATION;
     strobeCooldown = STROBE_COOLDOWN_MAX;
@@ -476,12 +482,22 @@
 
   function completeLevel() {
     mode = "levelcomplete";
-    const bonus = currentLevel * 100;
+    const timeTaken = Math.max(1, levelTimeLimit - levelTimeLeft);
+    const timeBonus = Math.round(levelTimeLeft * 10);
+    const efficiencyBonus = Math.max(0, 120 - levelEnergyUsed);
+    const bonus = currentLevel * 100 + timeBonus + efficiencyBonus;
     score += bonus;
     if (score > bestScore) {
       bestScore = Math.floor(score);
       localStorage.setItem("kinetic_strobe_best", String(bestScore));
     }
+
+    // 1-star, 2-star, or 3-star rating based on time left & energy efficiency
+    const timeRatio = levelTimeLeft / levelTimeLimit;
+    let stars = 1;
+    if (timeRatio >= 0.45 && levelEnergyUsed <= 120) stars = 3;
+    else if (timeRatio >= 0.22) stars = 2;
+
     const isFinal = currentLevel >= LEVELS.length;
     if (!isFinal && currentLevel + 1 > unlockedLevel) {
       unlockedLevel = currentLevel + 1;
@@ -494,9 +510,12 @@
       levelCompleteTitle.textContent = isFinal
         ? "All 10 Levels Complete!"
         : `Level ${currentLevel} Complete!`;
+      if (lcStars) {
+        lcStars.textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
+      }
       levelCompleteMsg.textContent = isFinal
-        ? "You mastered the Kinetic Stroboscope factory! Play again from Level 1."
-        : `Cleared ${LEVELS[currentLevel - 1].name}. Level ${currentLevel + 1}: ${LEVELS[currentLevel].name} is now unlocked!`;
+        ? `Finished in ${timeTaken.toFixed(1)}s using ${levelEnergyUsed} energy!`
+        : `Time: ${timeTaken.toFixed(1)}s • Energy used: ${levelEnergyUsed} • Next: Level ${currentLevel + 1}!`;
       lcOrbs.textContent = `${levelOrbs}`;
       lcBonus.textContent = `+${bonus}`;
       lcUnlocked.textContent = isFinal ? "MASTER" : `LVL ${unlockedLevel}`;
@@ -510,6 +529,9 @@
     ensureAudio();
     currentLevel = Math.max(1, Math.min(LEVELS.length, Number(lvlNum) || 1));
     levelOrbs = 0;
+    levelTimeLimit = 55 + currentLevel * 5;
+    levelTimeLeft = levelTimeLimit;
+    levelEnergyUsed = 0;
     mode = "playing";
     if (currentLevel === 1) {
       score = 0;
@@ -614,6 +636,10 @@
   }
 
   function updateHUD() {
+    if (timerValue) {
+      timerValue.textContent = `${Math.ceil(levelTimeLeft)}s`;
+      timerValue.style.color = levelTimeLeft <= 10 ? "#ff5964" : "";
+    }
     if (levelValue) {
       levelValue.textContent = `${currentLevel}/${LEVELS.length}`;
     }
@@ -715,6 +741,14 @@
 
     difficulty = Math.min(2.6, 1 + elapsed / 45);
     score += dt * 4 * difficulty;
+
+    // Level countdown timer
+    levelTimeLeft = Math.max(0, levelTimeLeft - dt);
+    if (levelTimeLeft <= 0) {
+      statusHint.textContent = "Time's up!";
+      endGame();
+      return;
+    }
 
     // Passive energy regeneration powered by wind (reduced during low-wind periods)
     const windStrength = Math.abs(wind);
