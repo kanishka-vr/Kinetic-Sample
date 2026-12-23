@@ -152,6 +152,13 @@
   startBtn.addEventListener("click", startGame);
   restartBtn.addEventListener("click", startGame);
 
+  // Animated background wind turbines
+  const turbines = [
+    { x: 185, y: 260, bladeLen: 72, towerH: 270, angle: 0 },
+    { x: 600, y: 230, bladeLen: 88, towerH: 300, angle: 1.1 },
+    { x: 1015, y: 260, bladeLen: 72, towerH: 270, angle: 2.2 },
+  ];
+
   // Background wind-powered gears
   const bgGears = [
     { x: 140, y: 150, r: 96, teeth: 14, ratio: 0.45, color: "#1c2530", rim: "#2c3949", angle: 0 },
@@ -368,8 +375,10 @@
     energyFill.style.width = `${eVal}%`;
     energyText.textContent = `${eVal} / 100`;
 
+    const absW = Math.abs(wind);
     const arrow = wind >= 0 ? "→" : "←";
-    windIndicator.textContent = `${arrow} ${Math.abs(wind).toFixed(1)}x`;
+    const windLabel = absW >= 1.2 ? "STRONG" : absW <= 0.38 ? "LOW" : "MED";
+    windIndicator.textContent = `${arrow} ${absW.toFixed(1)}x (${windLabel})`;
 
     if (strobeTimer > 0) {
       strobePill.textContent = `FROZEN: ${strobeTimer.toFixed(1)}s`;
@@ -387,11 +396,22 @@
   function update(dt) {
     elapsed += dt;
 
-    // Wind shifts gradually over time
+    // Randomly shift between low-wind, medium, and strong-wind periods
     windChangeTimer -= dt;
     if (windChangeTimer <= 0) {
-      windChangeTimer = 3.5 + Math.random() * 4;
-      windTarget = (Math.random() < 0.5 ? -1 : 1) * (0.65 + Math.random() * 1.15);
+      windChangeTimer = 3.5 + Math.random() * 4.5;
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      const roll = Math.random();
+      if (roll < 0.32) {
+        // Low-wind period
+        windTarget = dir * (0.08 + Math.random() * 0.24);
+      } else if (roll < 0.68) {
+        // Normal wind period
+        windTarget = dir * (0.65 + Math.random() * 0.45);
+      } else {
+        // Strong wind period
+        windTarget = dir * (1.25 + Math.random() * 0.55);
+      }
     }
     wind += (windTarget - wind) * Math.min(1, dt * 1.2);
 
@@ -401,6 +421,11 @@
     if (strobeTimer > 0) strobeTimer = Math.max(0, strobeTimer - dt);
     if (strobeCooldown > 0) strobeCooldown = Math.max(0, strobeCooldown - dt);
     if (strobeFlash > 0) strobeFlash = Math.max(0, strobeFlash - dt * 2.5);
+
+    // Spin wind turbines based on current wind speed
+    for (const t of turbines) {
+      t.angle += wind * 2.9 * dt * (strobeTimer > 0 ? 0.35 : 1);
+    }
 
     // Animate background wind-powered gears even on title screen
     for (const g of bgGears) {
@@ -427,11 +452,10 @@
     difficulty = Math.min(2.6, 1 + elapsed / 45);
     score += dt * 4 * difficulty;
 
-    // Passive energy regeneration powered by available wind
+    // Passive energy regeneration powered by wind (reduced during low-wind periods)
     const windStrength = Math.abs(wind);
-    if (windStrength > 0.1) {
-      energy = Math.min(100, energy + dt * (windStrength * 4.5));
-    }
+    const regenRate = windStrength <= 0.38 ? 1.4 : windStrength * 5.2;
+    energy = Math.min(100, energy + dt * regenRate);
 
     if (comboTimer > 0) {
       comboTimer -= dt;
@@ -699,6 +723,52 @@
     ctx.restore();
   }
 
+  function drawTurbine(t) {
+    ctx.save();
+    // Tower pole
+    ctx.fillStyle = "#18212b";
+    ctx.beginPath();
+    ctx.moveTo(t.x - 5, t.y);
+    ctx.lineTo(t.x + 5, t.y);
+    ctx.lineTo(t.x + 12, t.y + t.towerH);
+    ctx.lineTo(t.x - 12, t.y + t.towerH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(186, 204, 224, 0.14)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Rotating 3 blades
+    ctx.translate(t.x, t.y);
+    ctx.rotate(t.angle);
+    const bladeColor = strobeTimer > 0
+      ? "rgba(56, 232, 255, 0.45)"
+      : Math.abs(wind) >= 1.2
+        ? "rgba(255, 208, 102, 0.48)"
+        : "rgba(195, 212, 228, 0.36)";
+    ctx.fillStyle = bladeColor;
+    for (let i = 0; i < 3; i++) {
+      ctx.rotate((Math.PI * 2) / 3);
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(-2, -t.bladeLen);
+      ctx.lineTo(2, -t.bladeLen);
+      ctx.lineTo(4, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Center nacelle hub
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fillStyle = "#2b3948";
+    ctx.fill();
+    ctx.strokeStyle = strobeTimer > 0 ? "#38e8ff" : "#f0a830";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawBackground() {
     // Deep factory gradient
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
@@ -722,6 +792,9 @@
       const rim = strobeTimer > 0 ? "#246e82" : g.rim;
       drawGear(g.x, g.y, g.r, g.teeth, g.angle, g.color, rim, "#121820");
     }
+
+    // Animated industrial wind turbines
+    for (const t of turbines) drawTurbine(t);
 
     // Diagonal wind streaks
     ctx.save();
