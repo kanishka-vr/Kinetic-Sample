@@ -12,6 +12,7 @@
   const scoreValue = document.getElementById("scoreValue");
   const bestValue = document.getElementById("bestValue");
   const comboValue = document.getElementById("comboValue");
+  const flashCountValue = document.getElementById("flashCountValue");
   const energyFill = document.getElementById("energyFill");
   const energyText = document.getElementById("energyText");
   const windIndicator = document.getElementById("windIndicator");
@@ -39,6 +40,7 @@
   let comboTimer = 0;
   let strobeTimer = 0;
   let strobeCooldown = 0;
+  let strobeCount = 0;
   const STROBE_DURATION = 3.0;
   const STROBE_COOLDOWN_MAX = 5.0;
   const STROBE_RADIUS = 440;
@@ -288,6 +290,7 @@
       return;
     }
     energy = Math.max(0, energy - 20);
+    strobeCount += 1;
     strobeTimer = STROBE_DURATION;
     strobeCooldown = STROBE_COOLDOWN_MAX;
     strobeFlash = 1.0;
@@ -306,12 +309,29 @@
       }
     }
 
-    playTone(620, 160, 0.34, "triangle", 0.12);
+    // Every 3rd flash reverses the direction of nearby conveyor belts
+    let reversedCount = 0;
+    if (strobeCount % 3 === 0) {
+      for (const b of belts) {
+        const bx = b.x + b.w / 2;
+        const by = b.y + b.h / 2;
+        if (Math.hypot(bx - px, by - py) <= STROBE_RADIUS + 80) {
+          b.dir *= -1;
+          b.flipFlash = 1.0;
+          reversedCount += 1;
+          emitParticles(bx, by, "#ffd066", 12, 180);
+        }
+      }
+    }
+
+    playTone(reversedCount > 0 ? 780 : 620, 160, 0.34, "triangle", 0.12);
     playTone(1240, 740, 0.24, "sine", 0.06);
     emitParticles(px, py, "#e6fdff", 20, 260);
-    statusHint.textContent = frozenCount > 0
-      ? `STROBOSCOPE FLASH — ${frozenCount} nearby gear${frozenCount > 1 ? "s" : ""} frozen for 3s!`
-      : "STROBOSCOPE FLASH — No gears in range!";
+    statusHint.textContent = reversedCount > 0
+      ? `3RD FLASH! Reversed ${reversedCount} conveyor belt${reversedCount > 1 ? "s" : ""} & froze ${frozenCount} gear${frozenCount !== 1 ? "s" : ""}!`
+      : frozenCount > 0
+        ? `STROBOSCOPE FLASH — ${frozenCount} nearby gear${frozenCount > 1 ? "s" : ""} frozen for 3s!`
+        : "STROBOSCOPE FLASH — No gears in range!";
   }
 
   function startGame() {
@@ -324,6 +344,7 @@
     comboTimer = 0;
     strobeTimer = 0;
     strobeCooldown = 0;
+    strobeCount = 0;
     strobeFlash = 0;
     elapsed = 0;
     difficulty = 1;
@@ -371,6 +392,10 @@
     scoreValue.textContent = Math.floor(score);
     bestValue.textContent = bestScore;
     comboValue.textContent = `x${combo}`;
+    if (flashCountValue) {
+      const cycle = strobeCount % 3;
+      flashCountValue.textContent = `${cycle}/3`;
+    }
     const eVal = Math.max(0, Math.min(100, Math.round(energy)));
     energyFill.style.width = `${eVal}%`;
     energyText.textContent = `${eVal} / 100`;
@@ -442,6 +467,7 @@
     // Animate conveyor belts
     for (const b of belts) {
       b.offset += b.dir * b.speed * dt * worldScale * (0.85 + difficulty * 0.15);
+      if (b.flipFlash > 0) b.flipFlash = Math.max(0, b.flipFlash - dt * 1.8);
     }
 
     if (mode !== "playing") {
@@ -853,13 +879,22 @@
     ctx.save();
 
     // Belt body
-    ctx.fillStyle = "#1c242e";
-    ctx.strokeStyle = strobeTimer > 0 ? "#38e8ff" : "#5e6e80";
-    ctx.lineWidth = 2;
+    const flipping = (b.flipFlash || 0) > 0;
+    ctx.fillStyle = flipping ? "#2c3846" : "#1c242e";
+    ctx.strokeStyle = flipping ? "#ffd066" : strobeTimer > 0 ? "#38e8ff" : "#5e6e80";
+    ctx.lineWidth = flipping ? 3 : 2;
     ctx.beginPath();
     ctx.roundRect(b.x, b.y, b.w, b.h, r);
     ctx.fill();
     ctx.stroke();
+
+    // Reversal glow flash overlay
+    if (flipping) {
+      ctx.fillStyle = `rgba(255, 208, 102, ${b.flipFlash * 0.25})`;
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.y, b.w, b.h, r);
+      ctx.fill();
+    }
 
     // Animated tread chevrons clipped inside
     ctx.save();
@@ -918,6 +953,19 @@
       ctx.fillStyle = strobeTimer > 0 ? "#b7fbff" : "#ffd066";
       ctx.fill();
     }
+
+    // Center direction indicator badge
+    const cx = b.x + b.w / 2;
+    const cy = b.y + r;
+    ctx.fillStyle = "rgba(13, 19, 26, 0.85)";
+    ctx.beginPath();
+    ctx.roundRect(cx - 12, cy - 8, 24, 16, 4);
+    ctx.fill();
+    ctx.fillStyle = flipping ? "#ffd066" : "#38e8ff";
+    ctx.font = "bold 10px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(b.dir > 0 ? "▶" : "◀", cx, cy + 0.5);
 
     ctx.restore();
   }
