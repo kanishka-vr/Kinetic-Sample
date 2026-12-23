@@ -532,8 +532,12 @@
         player.vy = 0;
         player.grounded = true;
         player.jumpsLeft = 2;
-        // Conveyor belt pushes the player
-        player.x += b.dir * b.speed * dt * worldScale * (0.85 + difficulty * 0.15);
+        // Conveyor belt pushes the player smoothly in its direction
+        const beltPush = b.dir * b.speed * worldScale * (0.85 + difficulty * 0.15);
+        player.x += beltPush * dt;
+        // Clamp against arena walls after conveyor push
+        if (player.x < 40) player.x = 40;
+        if (player.x + player.w > W - 40) player.x = W - 40 - player.w;
         if (!wasGrounded) {
           player.squash = 0.78;
           emitParticles(player.x + player.w / 2, b.y, "#f0a830", 5, 80);
@@ -890,19 +894,28 @@
     ctx.lineTo(b.x + b.w - r, b.y + 2);
     ctx.stroke();
 
-    // End rollers
+    // End rollers with animated rotating spokes
     for (const rx of [b.x + r, b.x + b.w - r]) {
       ctx.beginPath();
       ctx.arc(rx, b.y + r, r - 4, 0, Math.PI * 2);
       ctx.fillStyle = "#2c3846";
       ctx.fill();
-      ctx.strokeStyle = "#f0a830";
+      ctx.strokeStyle = strobeTimer > 0 ? "#38e8ff" : "#f0a830";
       ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Rotating cross spoke driven by belt offset
+      const spokeAngle = (b.offset / Math.max(8, r)) * b.dir;
+      ctx.strokeStyle = "rgba(255, 208, 102, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(rx - Math.cos(spokeAngle) * (r - 6), b.y + r - Math.sin(spokeAngle) * (r - 6));
+      ctx.lineTo(rx + Math.cos(spokeAngle) * (r - 6), b.y + r + Math.sin(spokeAngle) * (r - 6));
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(rx, b.y + r, 3, 0, Math.PI * 2);
-      ctx.fillStyle = "#ffd066";
+      ctx.fillStyle = strobeTimer > 0 ? "#b7fbff" : "#ffd066";
       ctx.fill();
     }
 
