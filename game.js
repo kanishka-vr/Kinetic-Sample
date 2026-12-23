@@ -35,6 +35,7 @@
   const finalOrbs = document.getElementById("finalOrbs");
   const muteBtn = document.getElementById("muteBtn");
   const muteIcon = document.getElementById("muteIcon");
+  const volumeSlider = document.getElementById("volumeSlider");
 
   // Logical canvas size
   const W = canvas.width;
@@ -88,9 +89,12 @@
   let windTarget = 1.0;
   let windChangeTimer = 4;
 
-  // Sound synthesis (Web Audio API)
+  // Sound synthesis & ambient industrial music (Web Audio API)
   let audioCtx = null;
   let muted = false;
+  let masterVolume = 0.7;
+  let bgmTimer = null;
+  let bgmStep = 0;
 
   function ensureAudio() {
     if (muted) return null;
@@ -101,12 +105,26 @@
     if (audioCtx && audioCtx.state === "suspended") {
       audioCtx.resume().catch(() => {});
     }
+    if (audioCtx && !bgmTimer) {
+      const bassNotes = [110, 110, 130.8, 98, 110, 146.8, 130.8, 98];
+      bgmTimer = setInterval(() => {
+        if (muted || mode !== "playing" || !audioCtx) return;
+        const note = bassNotes[bgmStep % bassNotes.length];
+        bgmStep += 1;
+        playTone(note, note * 0.98, 0.24, "triangle", 0.025);
+        if (bgmStep % 2 === 0) {
+          playTone(note * 2, note * 2, 0.08, "sine", 0.015);
+        }
+      }, 360);
+    }
     return audioCtx;
   }
 
   function playTone(freq, endFreq, duration, type = "sine", vol = 0.08) {
     const ac = ensureAudio();
     if (!ac) return;
+    const finalVol = vol * masterVolume;
+    if (finalVol <= 0.001) return;
     const now = ac.currentTime;
     const osc = ac.createOscillator();
     const gain = ac.createGain();
@@ -115,7 +133,7 @@
     if (endFreq !== freq) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
     }
-    gain.gain.setValueAtTime(vol, now);
+    gain.gain.setValueAtTime(finalVol, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
     gain.connect(ac.destination);
@@ -184,6 +202,14 @@
     muted = !muted;
     muteIcon.textContent = muted ? "🔇" : "🔊";
   });
+
+  if (volumeSlider) {
+    volumeSlider.addEventListener("input", () => {
+      masterVolume = Number(volumeSlider.value);
+      muted = masterVolume <= 0.01;
+      muteIcon.textContent = muted ? "🔇" : "🔊";
+    });
+  }
 
   startBtn.addEventListener("click", () => startGame(1));
   restartBtn.addEventListener("click", () => startGame(currentLevel));
@@ -386,7 +412,12 @@
     }
 
     playTone(reversedCount > 0 ? 780 : 620, 160, 0.34, "triangle", 0.12);
-    playTone(1240, 740, 0.24, "sine", 0.06);
+    if (frozenCount > 0) {
+      playTone(1240, 620, 0.28, "sine", 0.07);
+    }
+    if (reversedCount > 0) {
+      playTone(420, 880, 0.26, "sawtooth", 0.06);
+    }
     emitParticles(px, py, "#e6fdff", 20, 260);
     statusHint.textContent = reversedCount > 0
       ? `3RD FLASH! Reversed ${reversedCount} conveyor belt${reversedCount > 1 ? "s" : ""} & froze ${frozenCount} gear${frozenCount !== 1 ? "s" : ""}!`
