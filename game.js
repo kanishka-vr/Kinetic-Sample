@@ -246,6 +246,9 @@
 
   // Foreground spinning hazard gears (saw/cog hazards)
   let hazards = [];
+  let movingPlatforms = [];
+  let barriers = [];
+  let unstableBridges = [];
   let orbs = [];
   let particles = [];
   let windStreaks = [];
@@ -404,6 +407,34 @@
       h.rotSpeed *= cfg.gearSpeed;
       h.frozenTimer = 0;
     });
+
+    // Level-specific mechanical obstacle combinations
+    movingPlatforms = [];
+    barriers = [];
+    unstableBridges = [];
+
+    if (lvlNum >= 2) {
+      movingPlatforms.push({ x: 300, y: 270, w: 96, h: 16, baseX: 300, baseY: 270, rangeX: 70, rangeY: 0, speed: 1.4 + lvlNum * 0.12, phase: 0, dx: 0, dy: 0 });
+    }
+    if (lvlNum >= 4) {
+      movingPlatforms.push({ x: 820, y: 270, w: 96, h: 16, baseX: 820, baseY: 270, rangeX: 0, rangeY: 48, speed: 1.6 + lvlNum * 0.1, phase: 1.5, dx: 0, dy: 0 });
+    }
+    if (lvlNum >= 3) {
+      barriers.push({ x: 600, y: 405, len: 74, angle: 0, rotSpeed: 1.8 * cfg.gearSpeed });
+    }
+    if (lvlNum >= 6) {
+      barriers.push({ x: 250, y: 340, len: 64, angle: 1.0, rotSpeed: -2.0 * cfg.gearSpeed });
+      barriers.push({ x: 950, y: 340, len: 64, angle: 2.0, rotSpeed: 2.0 * cfg.gearSpeed });
+    }
+    if (lvlNum >= 2) {
+      unstableBridges.push({ x: 155, y: 460, w: 110, h: 16, timer: 0, state: "solid", respawn: 0 });
+    }
+    if (lvlNum >= 5) {
+      unstableBridges.push({ x: 935, y: 460, w: 110, h: 16, timer: 0, state: "solid", respawn: 0 });
+    }
+    if (lvlNum >= 7) {
+      unstableBridges.push({ x: 545, y: 265, w: 110, h: 16, timer: 0, state: "solid", respawn: 0 });
+    }
   }
 
   function completeLevel() {
@@ -774,6 +805,95 @@
             emitParticles(player.x + player.w / 2, p.y, "#b7c7d8", 5, 70);
           }
           break;
+        }
+      }
+    }
+
+    // Animate moving platforms
+    for (const mp of movingPlatforms) {
+      const prevX = mp.x;
+      const prevY = mp.y;
+      mp.phase += dt * mp.speed * worldScale;
+      mp.x = mp.baseX + Math.sin(mp.phase) * mp.rangeX;
+      mp.y = mp.baseY + Math.cos(mp.phase) * mp.rangeY;
+      mp.dx = mp.x - prevX;
+      mp.dy = mp.y - prevY;
+    }
+
+    // Animate rotating barriers
+    for (const br of barriers) {
+      br.angle += br.rotSpeed * dt * worldScale;
+    }
+
+    // Animate unstable gear bridges
+    for (const ub of unstableBridges) {
+      if (ub.state === "shaking") {
+        ub.timer -= dt;
+        if (ub.timer <= 0) {
+          ub.state = "broken";
+          ub.respawn = 3.0;
+          emitParticles(ub.x + ub.w / 2, ub.y + ub.h / 2, "#f0a830", 12, 160);
+        }
+      } else if (ub.state === "broken") {
+        ub.respawn -= dt;
+        if (ub.respawn <= 0) {
+          ub.state = "solid";
+          ub.timer = 0;
+        }
+      }
+    }
+
+    if (!player.grounded) {
+      for (const mp of movingPlatforms) {
+        const horizOverlap = player.x + player.w > mp.x + 3 && player.x < mp.x + mp.w - 3;
+        const landing = player.vy >= 0 && prevBottom <= mp.y + 14 && player.y + player.h >= mp.y;
+        if (horizOverlap && landing) {
+          player.y = mp.y - player.h;
+          player.x += mp.dx;
+          player.vy = 0;
+          player.grounded = true;
+          player.jumpsLeft = 2;
+          break;
+        }
+      }
+    }
+
+    if (!player.grounded) {
+      for (const ub of unstableBridges) {
+        if (ub.state === "broken") continue;
+        const horizOverlap = player.x + player.w > ub.x + 3 && player.x < ub.x + ub.w - 3;
+        const landing = player.vy >= 0 && prevBottom <= ub.y + 14 && player.y + player.h >= ub.y;
+        if (horizOverlap && landing) {
+          player.y = ub.y - player.h;
+          player.vy = 0;
+          player.grounded = true;
+          player.jumpsLeft = 2;
+          if (ub.state === "solid") {
+            ub.state = "shaking";
+            ub.timer = 1.1;
+          }
+          break;
+        }
+      }
+    }
+
+    // Rotating barrier collision check (damage when active & not frozen by strobe)
+    if (player.invuln <= 0 && strobeTimer <= 0) {
+      const px = player.x + player.w / 2;
+      const py = player.y + player.h / 2;
+      for (const br of barriers) {
+        const x1 = br.x - Math.cos(br.angle) * br.len;
+        const y1 = br.y - Math.sin(br.angle) * br.len;
+        const x2 = br.x + Math.cos(br.angle) * br.len;
+        const y2 = br.y + Math.sin(br.angle) * br.len;
+        const vx = x2 - x1;
+        const vy = y2 - y1;
+        const lenSq = vx * vx + vy * vy || 1;
+        const t = Math.max(0, Math.min(1, ((px - x1) * vx + (py - y1) * vy) / lenSq));
+        const dist = Math.hypot(px - (x1 + t * vx), py - (y1 + t * vy));
+        if (dist < 16) {
+          damagePlayer(28, "barrier");
+          return;
         }
       }
     }
@@ -1250,6 +1370,72 @@
     }
   }
 
+  function drawObstacles() {
+    // Moving platforms
+    for (const mp of movingPlatforms) {
+      ctx.save();
+      ctx.fillStyle = "#203344";
+      ctx.strokeStyle = "#38e8ff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(mp.x, mp.y, mp.w, mp.h, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#38e8ff";
+      ctx.fillRect(mp.x + 12, mp.y + mp.h / 2 - 1.5, mp.w - 24, 3);
+      ctx.restore();
+    }
+
+    // Unstable gear bridges
+    for (const ub of unstableBridges) {
+      ctx.save();
+      if (ub.state === "broken") {
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = "rgba(255, 89, 100, 0.35)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(ub.x, ub.y, ub.w, ub.h);
+        ctx.setLineDash([]);
+      } else {
+        const shake = ub.state === "shaking" ? Math.sin(elapsed * 55) * 2.5 : 0;
+        ctx.fillStyle = ub.state === "shaking" ? "#4d2c19" : "#2f2a1d";
+        ctx.strokeStyle = ub.state === "shaking" ? "#ff5964" : "#f0a830";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(ub.x + shake, ub.y, ub.w, ub.h, 4);
+        ctx.fill();
+        ctx.stroke();
+        if (ub.state === "shaking") {
+          ctx.fillStyle = "#ff5964";
+          ctx.fillRect(ub.x + shake + 6, ub.y + 4, (ub.w - 12) * Math.max(0, ub.timer / 1.1), 4);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Rotating barriers
+    for (const br of barriers) {
+      const frozen = strobeTimer > 0;
+      const x1 = br.x - Math.cos(br.angle) * br.len;
+      const y1 = br.y - Math.sin(br.angle) * br.len;
+      const x2 = br.x + Math.cos(br.angle) * br.len;
+      const y2 = br.y + Math.sin(br.angle) * br.len;
+      ctx.save();
+      ctx.strokeStyle = frozen ? "#38e8ff" : "#ff5964";
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.fillStyle = frozen ? "#b7fbff" : "#ffd066";
+      ctx.beginPath();
+      ctx.arc(br.x, br.y, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function drawHazards() {
     for (const h of hazards) {
       const isFrozen = (h.frozenTimer || 0) > 0;
@@ -1418,6 +1604,7 @@
     drawBoardingGaps();
     for (const p of platforms) drawPlatform(p);
     drawOrbs();
+    drawObstacles();
     drawHazards();
     drawPlayer();
     drawParticles();
