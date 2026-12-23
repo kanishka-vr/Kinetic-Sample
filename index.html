@@ -48,6 +48,10 @@
         <!-- Score Display -->
         <div class="score-group">
           <div class="score-box">
+            <span class="label">LEVEL</span>
+            <span id="levelValue" class="metric-num accent">1/10</span>
+          </div>
+          <div class="score-box">
             <span class="label">SCORE</span>
             <span id="scoreValue" class="metric-num accent">0</span>
           </div>
@@ -92,6 +96,35 @@
             <button id="startBtn" class="primary-btn" type="button">
               <span class="btn-glow"></span>
               <span>START GAME</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Level Complete Overlay -->
+        <div id="levelCompleteOverlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="levelCompleteTitle">
+          <div class="overlay-card">
+            <div class="badge">STAGE CLEARED</div>
+            <h2 id="levelCompleteTitle" class="overlay-title">Level 1 Complete!</h2>
+            <p id="levelCompleteMsg" class="overlay-desc">
+              Great timing! Next turbine sector unlocked.
+            </p>
+            <div class="final-stats">
+              <div class="stat">
+                <span class="label">ORBS</span>
+                <span id="lcOrbs" class="stat-val cyan">0</span>
+              </div>
+              <div class="stat">
+                <span class="label">BONUS</span>
+                <span id="lcBonus" class="stat-val accent">+100</span>
+              </div>
+              <div class="stat">
+                <span class="label">UNLOCKED</span>
+                <span id="lcUnlocked" class="stat-val">LVL 2</span>
+              </div>
+            </div>
+            <button id="nextLevelBtn" class="primary-btn" type="button">
+              <span class="btn-glow"></span>
+              <span id="nextLevelBtnText">NEXT LEVEL</span>
             </button>
           </div>
         </div>

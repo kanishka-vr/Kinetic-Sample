@@ -7,6 +7,15 @@
   // UI elements
   const startOverlay = document.getElementById("startOverlay");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
+  const levelCompleteTitle = document.getElementById("levelCompleteTitle");
+  const levelCompleteMsg = document.getElementById("levelCompleteMsg");
+  const lcOrbs = document.getElementById("lcOrbs");
+  const lcBonus = document.getElementById("lcBonus");
+  const lcUnlocked = document.getElementById("lcUnlocked");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+  const nextLevelBtnText = document.getElementById("nextLevelBtnText");
+  const levelValue = document.getElementById("levelValue");
   const startBtn = document.getElementById("startBtn");
   const restartBtn = document.getElementById("restartBtn");
   const scoreValue = document.getElementById("scoreValue");
@@ -31,8 +40,26 @@
   const W = canvas.width;
   const H = canvas.height;
 
+  // 10 progressive levels with distinct gear speeds, conveyor layouts, and wind profiles
+  const LEVELS = [
+    { name: "Turbine Gate",      orbsGoal: 5,  gearSpeed: 0.75, beltSpeed: 0.85, beltDirs: [1, 1, -1, -1, 1, -1],   wind: "med" },
+    { name: "Crosswind Deck",    orbsGoal: 6,  gearSpeed: 0.90, beltSpeed: 0.95, beltDirs: [-1, 1, 1, -1, -1, 1],   wind: "strong" },
+    { name: "Low-Draft Vault",   orbsGoal: 7,  gearSpeed: 1.00, beltSpeed: 1.00, beltDirs: [1, -1, -1, 1, 1, -1],   wind: "low" },
+    { name: "Twin Cog Foundry",  orbsGoal: 8,  gearSpeed: 1.15, beltSpeed: 1.10, beltDirs: [-1, -1, 1, 1, -1, -1],  wind: "med" },
+    { name: "Gale Concourse",    orbsGoal: 9,  gearSpeed: 1.25, beltSpeed: 1.20, beltDirs: [1, 1, 1, -1, -1, 1],    wind: "strong" },
+    { name: "Static Overpass",   orbsGoal: 10, gearSpeed: 1.35, beltSpeed: 1.25, beltDirs: [-1, 1, -1, 1, -1, 1],   wind: "low" },
+    { name: "Brass Dynamo",      orbsGoal: 11, gearSpeed: 1.48, beltSpeed: 1.35, beltDirs: [1, -1, 1, -1, 1, 1],    wind: "med" },
+    { name: "Cyclone Shaft",     orbsGoal: 12, gearSpeed: 1.60, beltSpeed: 1.45, beltDirs: [-1, -1, -1, 1, 1, -1],  wind: "strong" },
+    { name: "Zero-Draft Core",   orbsGoal: 13, gearSpeed: 1.72, beltSpeed: 1.52, beltDirs: [1, -1, -1, -1, 1, -1],  wind: "low" },
+    { name: "Apex Stroboscope",  orbsGoal: 15, gearSpeed: 1.88, beltSpeed: 1.65, beltDirs: [-1, 1, -1, 1, 1, -1],   wind: "strong" },
+  ];
+
+  let currentLevel = 1;
+  let unlockedLevel = Math.min(LEVELS.length, Number(localStorage.getItem("kinetic_strobe_unlocked") || 1));
+  let levelOrbs = 0;
+
   // Game state
-  let mode = "title"; // "title" | "playing" | "gameover"
+  let mode = "title"; // "title" | "playing" | "levelcomplete" | "gameover"
   let score = 0;
   let orbsCollected = 0;
   let bestScore = Number(localStorage.getItem("kinetic_strobe_best") || 0);
@@ -158,8 +185,17 @@
     muteIcon.textContent = muted ? "🔇" : "🔊";
   });
 
-  startBtn.addEventListener("click", startGame);
-  restartBtn.addEventListener("click", startGame);
+  startBtn.addEventListener("click", () => startGame(1));
+  restartBtn.addEventListener("click", () => startGame(currentLevel));
+  if (nextLevelBtn) {
+    nextLevelBtn.addEventListener("click", () => {
+      if (currentLevel < LEVELS.length) {
+        startGame(currentLevel + 1);
+      } else {
+        startGame(1);
+      }
+    });
+  }
 
   // Animated background wind turbines
   const turbines = [
@@ -350,14 +386,70 @@
         : "STROBOSCOPE FLASH — No gears in range!";
   }
 
-  function startGame() {
+  function applyLevelConfig(lvlNum) {
+    const cfg = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, lvlNum - 1))];
+    // Update conveyor belt directions & speeds
+    belts.forEach((b, i) => {
+      b.dir = cfg.beltDirs[i % cfg.beltDirs.length];
+      b.speed = (i === 0 ? 85 : i === 2 ? 120 : 105) * cfg.beltSpeed;
+      b.flipFlash = 0;
+    });
+    // Set initial wind profile for the level
+    if (cfg.wind === "low") wind = windTarget = 0.22;
+    else if (cfg.wind === "strong") wind = windTarget = 1.45;
+    else wind = windTarget = 0.9;
+    // Scale hazard gear speeds for this level
+    hazards.forEach((h) => {
+      h.vx *= cfg.gearSpeed;
+      h.rotSpeed *= cfg.gearSpeed;
+      h.frozenTimer = 0;
+    });
+  }
+
+  function completeLevel() {
+    mode = "levelcomplete";
+    const bonus = currentLevel * 100;
+    score += bonus;
+    if (score > bestScore) {
+      bestScore = Math.floor(score);
+      localStorage.setItem("kinetic_strobe_best", String(bestScore));
+    }
+    const isFinal = currentLevel >= LEVELS.length;
+    if (!isFinal && currentLevel + 1 > unlockedLevel) {
+      unlockedLevel = currentLevel + 1;
+      localStorage.setItem("kinetic_strobe_unlocked", String(unlockedLevel));
+    }
+    playTone(523, 784, 0.22, "triangle", 0.11);
+    playTone(659, 1046, 0.28, "sine", 0.08);
+
+    if (levelCompleteOverlay) {
+      levelCompleteTitle.textContent = isFinal
+        ? "All 10 Levels Complete!"
+        : `Level ${currentLevel} Complete!`;
+      levelCompleteMsg.textContent = isFinal
+        ? "You mastered the Kinetic Stroboscope factory! Play again from Level 1."
+        : `Cleared ${LEVELS[currentLevel - 1].name}. Level ${currentLevel + 1}: ${LEVELS[currentLevel].name} is now unlocked!`;
+      lcOrbs.textContent = `${levelOrbs}`;
+      lcBonus.textContent = `+${bonus}`;
+      lcUnlocked.textContent = isFinal ? "MASTER" : `LVL ${unlockedLevel}`;
+      nextLevelBtnText.textContent = isFinal ? "PLAY AGAIN" : "NEXT LEVEL";
+      levelCompleteOverlay.classList.add("visible");
+    }
+    updateHUD();
+  }
+
+  function startGame(lvlNum = 1) {
     ensureAudio();
+    currentLevel = Math.max(1, Math.min(LEVELS.length, Number(lvlNum) || 1));
+    levelOrbs = 0;
     mode = "playing";
-    score = 0;
-    orbsCollected = 0;
+    if (currentLevel === 1) {
+      score = 0;
+      orbsCollected = 0;
+      lives = 3;
+    }
     energy = 100;
     health = MAX_HEALTH;
-    lives = 3;
     damageFlash = 0;
     combo = 1;
     comboTimer = 0;
@@ -366,9 +458,7 @@
     strobeCount = 0;
     strobeFlash = 0;
     elapsed = 0;
-    difficulty = 1;
-    wind = 1.0;
-    windTarget = 1.0;
+    difficulty = 1 + (currentLevel - 1) * 0.14;
     windChangeTimer = 4;
 
     player.x = 600 - player.w / 2;
@@ -383,11 +473,14 @@
     orbs = [];
     particles = [];
     initHazards();
+    applyLevelConfig(currentLevel);
     for (let i = 0; i < 6; i++) spawnOrb(i === 0);
 
     startOverlay.classList.remove("visible");
     gameOverOverlay.classList.remove("visible");
-    statusHint.textContent = "Collect orbs, dodge spinning cogs, press Space for Strobe Pulse";
+    if (levelCompleteOverlay) levelCompleteOverlay.classList.remove("visible");
+    const cfg = LEVELS[currentLevel - 1];
+    statusHint.textContent = `Level ${currentLevel}: ${cfg.name} — Collect ${cfg.orbsGoal} orbs to unlock next level!`;
     updateHUD();
   }
 
@@ -452,6 +545,9 @@
   }
 
   function updateHUD() {
+    if (levelValue) {
+      levelValue.textContent = `${currentLevel}/${LEVELS.length}`;
+    }
     scoreValue.textContent = Math.floor(score);
     bestValue.textContent = bestScore;
     comboValue.textContent = `x${combo}`;
@@ -775,6 +871,7 @@
 
       if (Math.hypot(px - ox, py - oy) < o.r + 22) {
         orbsCollected += 1;
+        levelOrbs += 1;
         combo = Math.min(8, combo + 1);
         comboTimer = 4.2;
         const base = o.phase ? 50 : 25;
@@ -784,6 +881,12 @@
         playTone(o.phase ? 660 : 520, o.phase ? 990 : 760, 0.16, "triangle", 0.08);
         emitParticles(ox, oy, o.phase ? "#38e8ff" : "#ffd066", 12, 160);
         orbs.splice(i, 1);
+
+        const cfg = LEVELS[currentLevel - 1];
+        if (levelOrbs >= cfg.orbsGoal) {
+          completeLevel();
+          return;
+        }
       } else if (o.life <= 0) {
         orbs.splice(i, 1);
       }
