@@ -172,6 +172,15 @@
     { x: 930, y: 410, r: 74, teeth: 10, ratio: 0.56, color: "#1a222c", rim: "#2b3948", angle: 0 },
   ];
 
+  // Safe boarding gaps positioned between rotating gear platforms
+  // Crossable only when the linked gear is frozen AND aligned in the safe window
+  const boardingGaps = [
+    { x: 390, y: 358, w: 70, h: 14, gearIndex: 2, safe: false, aligned: false }, // Between mid-left & center belt
+    { x: 740, y: 358, w: 70, h: 14, gearIndex: 2, safe: false, aligned: false }, // Between center & mid-right belt
+    { x: 452, y: 215, w: 96, h: 14, gearIndex: 3, safe: false, aligned: false }, // Upper-left bridge gap
+    { x: 652, y: 215, w: 96, h: 14, gearIndex: 4, safe: false, aligned: false }, // Upper-right bridge gap
+  ];
+
   // Solid industrial steel platforms (stationary)
   const platforms = [
     { x: 40,   y: 465, w: 120, h: 18 }, // Lower-left step
@@ -573,6 +582,25 @@
     }
 
     if (!player.grounded) {
+      for (const g of boardingGaps) {
+        if (!g.safe) continue; // Only crossable when gear is frozen at the safe position
+        const horizOverlap = player.x + player.w > g.x + 2 && player.x < g.x + g.w - 2;
+        const landing = player.vy >= 0 && prevBottom <= g.y + 14 && player.y + player.h >= g.y;
+        if (horizOverlap && landing) {
+          player.y = g.y - player.h;
+          player.vy = 0;
+          player.grounded = true;
+          player.jumpsLeft = 2;
+          if (!wasGrounded) {
+            player.squash = 0.8;
+            emitParticles(player.x + player.w / 2, g.y, "#34f5a8", 6, 75);
+          }
+          break;
+        }
+      }
+    }
+
+    if (!player.grounded) {
       for (const p of platforms) {
         const horizOverlap = player.x + player.w > p.x + 3 && player.x < p.x + p.w - 3;
         const landing = player.vy >= 0 && prevBottom <= p.y + 14 && player.y + player.h >= p.y;
@@ -649,6 +677,20 @@
           return;
         }
       }
+    }
+
+    // Update safe boarding gaps based on linked gear freeze & rotation alignment
+    for (const gap of boardingGaps) {
+      const g = hazards[gap.gearIndex];
+      if (!g) {
+        gap.safe = false;
+        gap.aligned = false;
+        continue;
+      }
+      const isFrozen = (g.frozenTimer || 0) > 0;
+      const isAligned = Math.cos(g.angle * 2) > -0.25;
+      gap.aligned = isAligned;
+      gap.safe = isFrozen && isAligned;
     }
 
     // Spawn and collect orbs
@@ -847,6 +889,54 @@
       glow.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = glow;
       ctx.fillRect(lx - 230, 0, 460, 320);
+    }
+  }
+
+  function drawBoardingGaps() {
+    for (const gap of boardingGaps) {
+      const g = hazards[gap.gearIndex];
+      const isFrozen = g && (g.frozenTimer || 0) > 0;
+      ctx.save();
+
+      if (gap.safe) {
+        // Glowing emerald/cyan safe boarding bridge
+        ctx.shadowColor = "#34f5a8";
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = "rgba(52, 245, 168, 0.28)";
+        ctx.strokeStyle = "#34f5a8";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(gap.x, gap.y, gap.w, gap.h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#b8ffe0";
+        ctx.font = "bold 9px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("SAFE", gap.x + gap.w / 2, gap.y + gap.h / 2 + 0.5);
+      } else {
+        // Dangerous warning gap indicator (dashed red/amber barrier)
+        const pulse = 0.55 + Math.sin(elapsed * 8) * 0.35;
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = isFrozen
+          ? `rgba(255, 208, 102, ${pulse})`
+          : `rgba(255, 89, 100, ${pulse})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(gap.x, gap.y, gap.w, gap.h, 4);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = isFrozen ? "#ffd066" : "#ff858d";
+        ctx.font = "bold 8px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(isFrozen ? "UNALIGNED" : "DANGER", gap.x + gap.w / 2, gap.y + gap.h / 2 + 0.5);
+      }
+
+      ctx.restore();
     }
   }
 
@@ -1149,6 +1239,7 @@
   function render() {
     drawBackground();
     for (const b of belts) drawBelt(b);
+    drawBoardingGaps();
     for (const p of platforms) drawPlatform(p);
     drawOrbs();
     drawHazards();
